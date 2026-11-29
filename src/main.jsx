@@ -10,8 +10,10 @@ import '@fontsource/onest/latin-800.css';
 import { App } from './ui/App.jsx';
 import { requestPersistence } from './db.js';
 import { unlockAudio } from './alarm.js';
+import { initFullscreen } from './fullscreen.js';
 import './styles.css';
 
 requestPersistence();
 window.addEventListener('pointerdown', unlockAudio, { capture: true });
+initFullscreen();
 render(<App />, document.getElementById('app'));

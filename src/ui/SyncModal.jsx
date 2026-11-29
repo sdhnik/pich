@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { ping } from '../sync.js';
 import { testBeep } from '../alarm.js';
+import { fullscreenWanted, setFullscreenWanted } from '../fullscreen.js';
 import { Ico } from './components.jsx';
 
 const fmtTime = (iso) => {
@@ -16,6 +17,7 @@ export function SyncModal({ settings, sync, onClose, onSave, onSyncNow, onDiscon
   const [key, setKey] = useState(settings.syncKey);
   const [check, setCheck] = useState({ state: 'idle', msg: '' });
   const [confirmOff, setConfirmOff] = useState(false);
+  const [full, setFull] = useState(fullscreenWanted());
   const connected = !!(settings.syncUrl && settings.syncKey);
   const changed = url.trim() !== settings.syncUrl || key.trim() !== settings.syncKey;
 
@@ -71,7 +73,10 @@ export function SyncModal({ settings, sync, onClose, onSave, onSyncNow, onDiscon
         </button>
         <p class="muted center">Автоматично — щоразу при відкритті й після завершення готування.</p>
         <div class="dialog-row between">
-          <button class="link" onClick={testBeep}>Перевірити звук таймера</button>
+          <span>
+            <button class="link" onClick={testBeep}>Перевірити звук таймера</button>
+            <button class="link" onClick={() => { setFull(!full); setFullscreenWanted(!full); }}>{full ? 'Не розгортати на весь екран' : 'Розгортати на весь екран'}</button>
+          </span>
           {connected && (confirmOff
             ? <button class="link danger" onClick={() => { setConfirmOff(false); onDisconnect(); setUrl(''); setKey(''); }}>Так, відключити й стерти копію</button>
             : <button class="link danger" onClick={() => setConfirmOff(true)}>Відключити таблицю</button>)}
