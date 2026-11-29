@@ -1,0 +1,102 @@
+import { useState } from 'preact/hooks';
+import * as S from '../core/session.js';
+import { Dish, Item, Ico, ExitDialog } from './components.jsx';
+
+const PRODUCTS = ['продукт', 'продукти', 'продуктів'];
+
+export function Products({ s, onToggle, onTab, onNext, onExit }) {
+  const [exit, setExit] = useState(false);
+  const di = s.cur;
+  const d = s.dishes[di];
+  const left = S.leftCount(s, di);
+  const last = di === s.dishes.length - 1;
+  const ready = left === 0;
+  const big = d.ingredients.filter((x) => !x.small);
+  const small = d.ingredients.filter((x) => x.small);
+  const label = !ready ? `Ще ${left} ${S.plural(left, PRODUCTS)}` : last ? 'Готувати' : `Далі: страва ${di + 2}`;
+
+  return (
+    <div class="screen products">
+      <header class="cook-head">
+        <button class="icon-btn" onClick={() => setExit(true)} aria-label="Вийти з готування"><Ico name="close" color="#3C423E" /></button>
+        {s.dishes.length > 1 ? (
+          <nav class="dish-tabs" aria-label="Страви сесії">
+            {s.dishes.map((x, i) => {
+              const locked = S.isLocked(s, i);
+              const l = S.leftCount(s, i);
+              const on = i === di;
+              return (
+                <button key={x.key} class={`dish-tab ${on ? 'on' : ''} ${locked ? 'locked' : ''}`} aria-current={on ? 'step' : undefined} aria-disabled={locked} onClick={() => onTab(i)}>
+                  <span class="dish-tab-ico">
+                    <Dish dish={x} size={42} img={28} class="soft" />
+                    {locked
+                      ? <i class="badge lock"><Ico name="lock" size={10} color="#FFFFFF" width={3} /></i>
+                      : <i class={`badge ${l === 0 ? 'ok' : on ? 'cur' : ''}`}>{l === 0 ? '✓' : i + 1}</i>}
+                  </span>
+                  <span class="dish-tab-text">
+                    <b>{x.name}{x.stage ? ` · ${x.stage.toLowerCase()}` : ''}</b>
+                    <small>{locked ? 'Спершу попередня страва' : l === 0 ? 'Усе на столі' : `Ще ${l}`}</small>
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        ) : <h1 class="cook-title">{s.title}</h1>}
+      </header>
+
+      <div class="prod-head">
+        <Dish dish={d} size={64} img={44} class="white" />
+        <h1>{d.name}{d.stage ? <span class="pill big">{d.stage}</span> : null}</h1>
+        <button class={`btn big-next ${ready ? 'accent' : 'idle'}`} aria-disabled={!ready} onClick={onNext}>
+          {label} <Ico name="arrow" color={ready ? '#FFFFFF' : '#5B605C'} />
+        </button>
+      </div>
+
+      <div class="prod-scroll">
+        <div class="prod-grid">
+          {big.map((x) => {
+            const done = S.isChecked(s, di, x.key);
+            return (
+              <button key={x.key} class={`pcard ${done ? 'done' : ''}`} aria-pressed={done} aria-label={`${x.name}, ${x.qty}`} onClick={() => onToggle(di, x.key)}>
+                <span class="pcard-ico">
+                  <Item icon={x.icon} size={76} img={56} class="square" />
+                  {done && <i class="tick"><Ico name="check" size={15} color="#FFFFFF" width={3.2} /></i>}
+                </span>
+                <span class="pcard-text">
+                  <span class="pcard-name">{x.name}</span>
+                  {x.qty && <span class="pcard-qty">{x.qty}</span>}
+                  {x.sub && <span class="pcard-sub">{x.sub}</span>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {small.length > 0 && (
+          <div class="small-row">
+            <span class="small-label">Спеції й зелень</span>
+            {small.map((x) => {
+              const done = S.isChecked(s, di, x.key);
+              return (
+                <button key={x.key} class={`chip ${done ? 'done' : ''}`} aria-pressed={done} onClick={() => onToggle(di, x.key)}>
+                  {done && <Ico name="check" size={16} color="#3FA374" width={3.2} />}
+                  {x.name} {x.qty && <b>{x.qty}</b>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <p class="hint-line">Тап — продукт на столі. Відмічені тьмяніють, але лишаються на місці.</p>
+
+      {exit && (
+        <ExitDialog
+          text="Усе відмічене збережеться. Продовжити можна з бібліотеки — там буде кнопка «Продовжити»."
+          onStay={() => setExit(false)}
+          onExit={onExit}
+        />
+      )}
+    </div>
+  );
+}

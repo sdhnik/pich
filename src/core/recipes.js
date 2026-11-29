@@ -1,0 +1,129 @@
+// Рядки таблиці → рецепти й страви для екранів. Чисті функції.
+
+import { matchIcon, hasIcon, FALLBACK_ICON } from './icons.js';
+
+export const CATEGORIES = [
+  { id: 'breakfast', title: 'Сніданок' },
+  { id: 'lunchbox', title: 'Ланч-бокс' },
+  { id: 'weekend', title: 'Вихідні' },
+];
+
+/** Іконки страв, що лежать у public/icons/dishes. */
+export const DISH_ICONS = [
+  'baked_oatmeal', 'chicken_buckwheat_soup', 'chicken_couscous', 'chicken_meatballs', 'lamb_bulgur_bowl',
+  'lentil_soup', 'oatmeal_bowl', 'salmon_sweet_potato', 'shakshuka', 'tuna_quinoa_salad', 'turkey_brown_rice',
+];
+
+const BASE = () => import.meta.env?.BASE_URL ?? '/';
+
+/** Іконка страви: своя з dishes/, або продуктова з items/, або за назвою. */
+export function dishIconUrl(icon, name = '') {
+  if (icon && DISH_ICONS.includes(icon)) return `${BASE()}icons/dishes/${icon}.webp`;
+  if (icon && /^https?:\/\//.test(icon)) return icon;
+  const id = icon && hasIcon(icon) ? icon : matchIcon(name) || FALLBACK_ICON;
+  return `${BASE()}icons/items/${id}.webp`;
+}
+
+export const itemIconUrl = (id) => `${BASE()}icons/items/${hasIcon(id) ? id : FALLBACK_ICON}.webp`;
+
+/** Дрібне — спеції й зелень: окремим рядком на екрані продуктів. */
+const SMALL_ICONS = new Set(['salt', 'spices', 'dried_herbs', 'herbs', 'cinnamon']);
+const SMALL_WORDS = /^(сіль|перець|кмин|паприка|куркума|орегано|базилік|кріп|петрушка|кінза|зелень|спеції|кориця|чорний перець|мускатний горіх|лавровий лист)/i;
+
+const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
+const num = (v) => { const n = Number(str(v).replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+const bool = (v) => str(v).toLowerCase() === 'true' || str(v) === '1' || str(v).toLowerCase() === 'так';
+const byOrder = (a, b) => num(a.order) - num(b.order);
+const low = (s) => str(s).toLowerCase();
+
+/**
+ * Рядки таблиці → { recipes: [...], cards: [...] }.
+ * Картка бібліотеки = рецепт + етап. Неактивні рецепти (active=false) пропускаються.
+ */
+export function buildLibrary({ recipes = [], ingredients = [], steps = [], products = [] }) {
+  const productById = new Map(products.map((p) => [str(p.id), p]));
+  const out = [];
+  for (const r of recipes) {
+    const id = str(r.id);
+    if (!id || !str(r.name)) continue;
+    if (str(r.active) !== '' && !bool(r.active)) continue;
+    const stageNames = str(r.stages).split('|').map((s) => s.trim()).filter(Boolean);
+    const stages = stageNames.length ? stageNames : [''];
+    const recipe = {
+      id, name: str(r.name), category: CATEGORIES.some((c) => c.id === str(r.category)) ? str(r.category) : 'breakfast',
+      icon: str(r.icon), stages,
+    };
+    for (const stage of stages) {
+      const ing = ingredients.filter((x) => str(x.recipeId) === id && sameStage(x.stage, stage, stages)).sort(byOrder);
+      const st = steps.filter((x) => str(x.recipeId) === id && sameStage(x.stage, stage, stages)).sort(byOrder);
+      out.push(buildDish(recipe, stage, ing, st, productById));
+    }
+  }
+  return out;
+}
+
+// Порожній етап у рядку = перший етап (зручно, коли етап один).
+const sameStage = (v, stage, stages) => str(v) === stage || (str(v) === '' && stage === stages[0]);
+
+function ingredientIcon(row, productById) {
+  const p = productById.get(str(row.productId));
+  if (p && hasIcon(p.icon)) return p.icon;
+  return matchIcon(str(row.name)) || matchIcon(p?.name) || FALLBACK_ICON;
+}
+
+/** Одна страва (рецепт + етап) у вигляді, з яким працюють екрани. Знімок кладеться в сесію. */
+export function buildDish(recipe, stage, ingRows, stepRows, productById = new Map()) {
+  const ingredients = ingRows.map((row, i) => {
+    const icon = ingredientIcon(row, productById);
+    const name = str(row.name) || productById.get(str(row.productId))?.name || 'Продукт';
+    const note = str(row.note);
+    const optional = bool(row.optional);
+    return {
+      key: String(i), productId: str(row.productId), name, qty: str(row.qty), icon,
+      sub: [optional ? 'за бажанням' : '', note].filter(Boolean).join(' · '),
+      small: SMALL_ICONS.has(icon) || (SMALL_WORDS.test(name) && !/г$/.test(str(row.qty))),
+    };
+  });
+  const findIng = (key) => {
+    const k = low(key);
+    return ingredients.find((x) => x.productId && low(x.productId) === k)
+      || ingredients.find((x) => low(x.name) === k)
+      || ingredients.find((x) => low(x.name).startsWith(k) || k.startsWith(low(x.name)));
+  };
+  const steps = stepRows.map((row) => {
+    const sec = Math.max(0, Math.round(num(row.timerSec)));
+    const kind = sec ? (low(row.kind) === 'parallel' ? 'parallel' : 'wait') : '';
+    return {
+      text: str(row.text), tip: str(row.tip), group: str(row.group),
+      sec, label: str(row.timerLabel) || (sec ? 'Таймер' : ''), kind,
+      items: parseItems(row.items).map(({ key, qty }) => {
+        const ing = findIng(key);
+        return { name: ing ? ing.name : key, qty, icon: ing ? ing.icon : (matchIcon(key) || FALLBACK_ICON) };
+      }),
+    };
+  });
+  return {
+    key: `${recipe.id}/${stage}`, recipeId: recipe.id, stage, name: recipe.name, category: recipe.category,
+    icon: recipe.icon, stages: recipe.stages, ingredients, steps,
+  };
+}
+
+/** «Рис=100 г; Сіль» → [{key:'Рис', qty:'100 г'}, {key:'Сіль', qty:''}] */
+export function parseItems(v) {
+  return str(v).split(';').map((s) => s.trim()).filter(Boolean).map((s) => {
+    const i = s.indexOf('=');
+    return i < 0 ? { key: s, qty: '' } : { key: s.slice(0, i).trim(), qty: s.slice(i + 1).trim() };
+  });
+}
+
+/** Чи це не останній етап рецепта (тоді фініш — «Заготовку завершено»). */
+export const isPrepStage = (dish) => dish.stages.length > 1 && dish.stage !== dish.stages[dish.stages.length - 1];
+
+/** Розділи бібліотеки: у вихідні «Вихідні» першою. */
+export function librarySections(cards, date = new Date()) {
+  const weekend = date.getDay() === 0 || date.getDay() === 6;
+  const order = weekend ? ['weekend', 'breakfast', 'lunchbox'] : ['breakfast', 'lunchbox', 'weekend'];
+  return order
+    .map((id) => ({ id, title: CATEGORIES.find((c) => c.id === id).title, items: cards.filter((c) => c.category === id) }))
+    .filter((s) => s.items.length);
+}
