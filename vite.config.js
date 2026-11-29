@@ -23,8 +23,9 @@ export default defineConfig({
         lang: 'uk',
         start_url: base,
         scope: base,
-        display: 'fullscreen',
-        orientation: 'landscape',
+        // standalone без примусової орієнтації: на деяких планшетах fullscreen + landscape
+        // валить оболонку встановленого застосунку при запуску («Рецепти періодично перестає працювати»)
+        display: 'standalone',
         background_color: '#E9F1EC',
         theme_color: '#E4EFEA',
         icons: [
