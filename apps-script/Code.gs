@@ -214,23 +214,27 @@ function doPost(e) {
 function seedRecipes() {
   setup();
   const ss = SpreadsheetApp.getActive();
-  const have = {};
-  readByHeader(ss.getSheetByName('recipes')).forEach(function (r) { have[r.id] = true; });
-  const fresh = SEED.recipes.filter(function (r) { return !have[r.id]; });
-  if (!fresh.length) { Logger.log('Приклади вже є'); return; }
-  const ids = {};
-  fresh.forEach(function (r) { ids[r.id] = true; });
-  const add = function (name, rows) {
+  // Кожен аркуш перевіряємо окремо: якщо попередній запуск обірвався на півдорозі, повторний допише решту.
+  const add = function (name, rows, idOf) {
     const sheet = ss.getSheetByName(name);
     const cols = SHEETS[name];
-    const values = rows.filter(function (r) { return ids[r.id || r.recipeId]; })
-      .map(function (r) { return cols.map(function (c) { return r[c] === undefined ? '' : String(r[c]); }); });
+    const have = {};
+    readByHeader(sheet).forEach(function (r) { have[idOf(r)] = true; });
+    const values = rows.filter(function (r) { return !have[idOf(r)]; })
+      .map(function (r) { return cols.map(function (c) { return safeText(r[c]); }); });
     if (values.length) sheet.getRange(sheet.getLastRow() + 1, 1, values.length, cols.length).setNumberFormat('@').setValues(values);
+    return values.length;
   };
-  add('recipes', SEED.recipes);
-  add('ingredients', SEED.ingredients);
-  add('steps', SEED.steps);
-  Logger.log('Додано рецептів: ' + fresh.length);
+  const n = add('recipes', SEED.recipes, function (r) { return r.id; });
+  const i = add('ingredients', SEED.ingredients, function (r) { return r.recipeId; });
+  const s = add('steps', SEED.steps, function (r) { return r.recipeId; });
+  Logger.log('Додано: рецептів ' + n + ', продуктів ' + i + ', кроків ' + s);
+}
+
+/** Текст, що починається з = + - @, таблиця прийняла б за формулу — ставимо апостроф. */
+function safeText(v) {
+  const s = v === undefined || v === null ? '' : String(v);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
 }
 
 // SEED:BEGIN — згенеровано з src/core/seed.js (npm run seed:gs), не правте вручну
@@ -677,7 +681,7 @@ const SEED = {
    "productId": "",
    "name": "Вівсяні пластівці",
    "qty": "4 ст. л.",
-   "note": "+1 якщо тісто липне",
+   "note": "ще 1 ст. л., якщо липне",
    "grams": "",
    "optional": ""
   },

@@ -74,6 +74,25 @@ describe('Apps Script', () => {
     expect(JSON.parse(ctx.doGet({ parameter: { action: 'ping', key: key() } }).text)).toEqual({ ok: true, recipes: true });
   });
 
+  it('обірваний запуск seedRecipes дописується повторним', () => {
+    const { ctx, ss, key } = load();
+    ctx.seedRecipes();
+    const ing = ss.getSheetByName('ingredients');
+    ing.deleteRows(2, ing.getLastRow() - 1);
+    ctx.seedRecipes();
+    const res = JSON.parse(ctx.doGet({ parameter: { action: 'recipes', key: key() } }).text);
+    expect(res.recipes).toHaveLength(4);
+    expect(res.ingredients).toHaveLength(43);
+    expect(res.steps).toHaveLength(24);
+  });
+
+  it('жоден текст прикладів не схожий на формулу', () => {
+    const { ctx } = load();
+    expect(ctx.safeText('+1 ложка')).toBe("'+1 ложка");
+    const cells = [...seedRows().ingredients, ...seedRows().steps].flatMap((r) => Object.values(r));
+    expect(cells.filter((v) => /^[=+\-@]/.test(v))).toEqual([]);
+  });
+
   it('clearData не чіпає рецепти', () => {
     const { ctx, ss } = load();
     ctx.seedRecipes();
