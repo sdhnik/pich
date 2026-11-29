@@ -187,6 +187,9 @@ img { display: block; object-fit: contain; }
 .dots i.cur { width: 28px; background: var(--accent); }
 .act-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; scrollbar-width: none; }
 .act-body::-webkit-scrollbar { display: none; }
+/* Елементи кроку не стискаються, коли не влазять (інакше таймер сплющується) — прокручується весь крок */
+.act-body > *, .prod-scroll > *, .lib-scroll > *, .side > * { flex-shrink: 0; }
+.side > .side-card { flex-shrink: 1; }
 .pill.group { align-self: flex-start; font-size: 16px; padding: 5px 14px; }
 .resume { align-self: flex-start; height: 44px; padding: 0 16px; border-radius: 999px; background: var(--accent-soft); color: #8F3115; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .step-items { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 10px; }
@@ -261,6 +264,52 @@ img { display: block; object-fit: contain; }
   .pcard-qty { font-size: 23px; }
   .pcard { gap: 12px; }
   .dish-tab-text small { font-size: 14px; }
+}
+
+/* Невисокий екран (7-дюймовий планшет, ~600 px заввишки) */
+@media (max-height: 700px) {
+  .screen.cooking, .screen.products { padding: 12px 20px; gap: 10px; }
+  .icon-btn { width: 44px; height: 44px; border-radius: 14px; }
+  .cook-title { font-size: 19px; }
+  .cook-main { gap: 12px; }
+  .active { padding: 16px 20px; gap: 10px; border-radius: 20px; }
+  .act-name b { font-size: 19px; }
+  .act-name small { font-size: 15px; }
+  .act-body { gap: 10px; }
+  .step-text { font-size: 25px; line-height: 1.28; }
+  .step-items { gap: 8px; }
+  .step-items li { padding: 3px 14px 3px 3px; }
+  .step-items b { font-size: 17px; }
+  .tip, .par { font-size: 17px; padding: 10px 14px; }
+  .timer-start, .timer-run { height: 52px; font-size: 17px; padding: 0 18px; }
+  .timer-run b { font-size: 23px; }
+  .btn.mid { height: 48px; }
+  .btn.back, .btn.next { height: 58px; }
+  .btn.next { font-size: 19px; }
+  .side { gap: 12px; }
+  .side-card { padding: 14px 16px; gap: 8px; border-radius: 20px; }
+  .side-top b { font-size: 16px; }
+  .side-text { font-size: 16px; -webkit-line-clamp: 3; }
+  .side-done { padding: 8px 14px; font-size: 16px; }
+  .timerbar { height: 60px; border-radius: 18px; }
+  .tchip { height: 46px; }
+  .tchip b { font-size: 21px; }
+  .dish-tab { height: 50px; }
+  .prod-head h1 { font-size: 25px; }
+  .big-next { height: 54px; font-size: 17px; padding: 0 22px; }
+  .prod-grid { gap: 10px; }
+  .pcard { min-height: 80px; padding: 8px 14px 8px 8px; border-radius: 18px; }
+  .pcard .ico-round { width: 62px !important; height: 62px !important; }
+  .pcard .ico-round img { width: 46px !important; height: 46px !important; }
+  .pcard-qty { font-size: 22px; }
+  .pcard-name, .pcard-sub { font-size: 15px; }
+  .chip { height: 42px; font-size: 16px; padding: 0 14px; }
+  .hint-line { font-size: 14px; }
+  .lib-scroll { padding: 20px 28px 120px; gap: 20px; }
+  .rcard { min-height: 120px; padding: 14px 10px 12px; }
+  .finish-card { padding: 28px 36px; gap: 18px; }
+  .finish-hero h1 { font-size: 32px; }
+  .big-ok { width: 72px; height: 72px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
