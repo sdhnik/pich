@@ -72,7 +72,7 @@ export function Cooking({ s, now, ring, on }) {
                   <Ico name="clock" size={24} color="#3FA374" width={2.2} />
                   {left > 0 ? <>Таймер іде <b>{S.clock(left)}</b></> : <>Таймер <b>готово</b></>}
                 </div>
-                {st.kind === 'wait' && left > 0 && (
+                {left > 0 && (
                   <>
                     <button class="btn soft mid" onClick={() => on.plus(t.id)}>+1 хв</button>
                     <button class="btn soft mid" onClick={() => on.early(t.id)}>Готово раніше</button>
@@ -83,7 +83,7 @@ export function Cooking({ s, now, ring, on }) {
 
             {st.kind === 'parallel' && (
               <div class="par"><Ico name="arrow" size={26} color="#2E7D57" />
-                {t && left > 0 ? `Поки «${t.label.toLowerCase()}» — переходь до наступного кроку` : 'Таймер стартує сам, коли натиснеш «Далі»'}
+                {t && left > 0 ? `Таймер «${t.label}» іде — переходь до наступного кроку` : 'Таймер стартує сам, коли натиснеш «Далі»'}
               </div>
             )}
 

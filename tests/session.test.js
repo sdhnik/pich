@@ -16,7 +16,11 @@ function cookingWith(keys) {
 
 describe('бібліотека', () => {
   it('картка = рецепт + етап', () => {
-    expect(lib.map((c) => c.key)).toEqual(['turkey-rice/', 'bulgur-bowl/', 'lentil-soup/Заготовка', 'lentil-soup/Зранку', 'syrnyky/']);
+    expect(lib).toHaveLength(19);
+    expect(lib.filter((c) => c.recipeId === 'meatballs').map((c) => c.key)).toEqual(['meatballs/Тефтелі', 'meatballs/Макарони']);
+  });
+  it('кожен продукт кроку є серед інгредієнтів', () => {
+    for (const c of lib) for (const st of c.steps) for (const it of st.items) expect(c.ingredients.map((x) => x.name), `${c.key}: ${it.name}`).toContain(it.name);
   });
   it('продукти кроку беруться з інгредієнтів за назвою', () => {
     const st = card('turkey-rice/').steps[1];
@@ -25,10 +29,11 @@ describe('бібліотека', () => {
   it('спеції й зелень — окремо', () => {
     const small = card('bulgur-bowl/').ingredients.filter((x) => x.small).map((x) => x.name);
     expect(small).toEqual(['Кмин', 'Паприка', 'Сіль', 'Кріп', 'Петрушка']);
+    expect(card('shakshuka/').ingredients.find((x) => x.name === 'Перець солодкий').small).toBe(false);
   });
   it('неактивні рецепти не показуються, порядок за order', () => {
     const rows = seedRows();
-    rows.recipes[0].active = 'false';
+    rows.recipes.find((r) => r.id === 'turkey-rice').active = 'false';
     rows.steps.reverse();
     const l = buildLibrary(rows);
     expect(l.find((c) => c.recipeId === 'turkey-rice')).toBeUndefined();
@@ -98,11 +103,10 @@ describe('кроки й таймери', () => {
   });
 
   it('дві страви: завершена згортається, активна перемикається; фініш після останньої', () => {
-    let s = cookingWith(['syrnyky/', 'lentil-soup/Зранку']);
+    let s = cookingWith(['syrnyky/', 'crepes/']);
     s = S.activate(s, 1);
-    s = S.startTimer(s, T0);
-    s = S.next(s, T0 + 240_000);
-    s = S.next(s, T0 + 240_000);
+    s = S.next(s, T0);
+    s = S.next(s, T0);
     expect(s.done).toEqual([false, true]);
     expect(s.active).toBe(0);
     expect(S.finishKind(s)).toBe('meal');

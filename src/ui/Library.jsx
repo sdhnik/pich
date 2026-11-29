@@ -63,7 +63,7 @@ export function Library({ cards, demo, connected, sync, session, now, onCook, on
 
         {demo && (
           <div class="note-card">
-            <span>Це чотири рецепти-приклади. Підключіть таблицю, щоб бачити свої.</span>
+            <span>Це рецепти-приклади з меню. Підключіть таблицю, щоб бачити свої.</span>
             <button class="btn soft small" onClick={onSync}>Підключити таблицю</button>
           </div>
         )}

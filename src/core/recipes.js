@@ -28,7 +28,7 @@ export const itemIconUrl = (id) => `${BASE()}icons/items/${hasIcon(id) ? id : FA
 
 /** Дрібне — спеції й зелень: окремим рядком на екрані продуктів. */
 const SMALL_ICONS = new Set(['salt', 'spices', 'dried_herbs', 'herbs', 'cinnamon']);
-const SMALL_WORDS = /^(сіль|перець|кмин|паприка|куркума|орегано|базилік|кріп|петрушка|кінза|зелень|спеції|кориця|чорний перець|мускатний горіх|лавровий лист)/i;
+const SMALL_WORDS = /^(сіль|перець(?! солодк)|кмин|паприка|куркума|орегано|базилік|кріп|петрушка|кінза|зелень|спеції|кориця|чорний перець|мускатний горіх|лавровий лист)/i;
 
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
 const num = (v) => { const n = Number(str(v).replace(',', '.')); return Number.isFinite(n) ? n : 0; };

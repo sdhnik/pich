@@ -25,6 +25,7 @@ function fakeSheets() {
         return range;
       },
       deleteRows(start, n) { rows.splice(start - 1, n); },
+      deleteRow(r) { rows.splice(r - 1, 1); },
     };
     sheets.set(name, sheet);
     return sheet;
@@ -61,7 +62,7 @@ describe('Apps Script', () => {
     ctx.seedRecipes(); // повторний запуск не дублює
     const res = JSON.parse(ctx.doGet({ parameter: { action: 'recipes', key: key() } }).text);
     expect(res.ok).toBe(true);
-    expect(res.recipes).toHaveLength(4);
+    expect(res.recipes).toHaveLength(14);
     const fromSheet = buildLibrary(res);
     const fromSeed = buildLibrary(seedRows());
     expect(fromSheet).toEqual(fromSeed);
@@ -81,9 +82,10 @@ describe('Apps Script', () => {
     ing.deleteRows(2, ing.getLastRow() - 1);
     ctx.seedRecipes();
     const res = JSON.parse(ctx.doGet({ parameter: { action: 'recipes', key: key() } }).text);
-    expect(res.recipes).toHaveLength(4);
-    expect(res.ingredients).toHaveLength(43);
-    expect(res.steps).toHaveLength(24);
+    const seed = seedRows();
+    expect(res.recipes).toHaveLength(14);
+    expect(res.ingredients).toHaveLength(seed.ingredients.length);
+    expect(res.steps).toHaveLength(seed.steps.length);
   });
 
   it('жоден текст прикладів не схожий на формулу', () => {
@@ -93,10 +95,24 @@ describe('Apps Script', () => {
     expect(cells.filter((v) => /^[=+\-@]/.test(v))).toEqual([]);
   });
 
+  it('resetSeedRecipes переписує приклади й не чіпає власні рецепти', () => {
+    const { ctx, ss, key } = load();
+    ctx.seedRecipes();
+    const rs = ss.getSheetByName('recipes');
+    rs.getRange(rs.getLastRow() + 1, 1, 1, 3).setValues([['mine', 'Моя страва', 'weekend']]);
+    rs.getRange(2, 2).setValue('Зіпсована назва');
+    ctx.resetSeedRecipes();
+    const res = JSON.parse(ctx.doGet({ parameter: { action: 'recipes', key: key() } }).text);
+    expect(res.recipes).toHaveLength(15);
+    expect(res.recipes.find((r) => r.id === 'mine').name).toBe('Моя страва');
+    expect(res.recipes.some((r) => r.name === 'Зіпсована назва')).toBe(false);
+    expect(res.steps).toHaveLength(seedRows().steps.length);
+  });
+
   it('clearData не чіпає рецепти', () => {
     const { ctx, ss } = load();
     ctx.seedRecipes();
     ctx.clearData();
-    expect(ss.getSheetByName('recipes').getLastRow()).toBe(5);
+    expect(ss.getSheetByName('recipes').getLastRow()).toBe(15);
   });
 });

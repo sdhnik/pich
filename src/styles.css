@@ -304,7 +304,7 @@ img { display: block; object-fit: contain; }
   .pcard-qty { font-size: 22px; }
   .pcard-name, .pcard-sub { font-size: 15px; }
   .chip { height: 42px; font-size: 16px; padding: 0 14px; }
-  .hint-line { font-size: 14px; }
+  .hint-line { display: none; }
   .lib-scroll { padding: 20px 28px 120px; gap: 20px; }
   .rcard { min-height: 120px; padding: 14px 10px 12px; }
   .finish-card { padding: 28px 36px; gap: 18px; }
