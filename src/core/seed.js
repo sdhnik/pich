@@ -6,20 +6,20 @@ const T = '2026-11-29T00:00:00.000Z';
 export const SEED = {
   // Меню на тиждень (той самий порядок, що в бібліотеці): сніданки пн–пт, ланч-бокси пн–пт, вихідні.
   recipes: [
-    R('shakshuka', 'Шакшука + сир із ягодами', 'breakfast', 'shakshuka'),
-    R('oatmeal-bowl', 'Вівсяна каша з сиром, йогуртом і бананом', 'breakfast', 'oatmeal_bowl'),
-    R('chicken-soup', 'Курячий суп із гречкою й капустою', 'breakfast', 'chicken_buckwheat_soup', 'Заготовка|Зранку'),
-    R('syrnyky', 'Сирники з йогуртом і ягодами', 'breakfast', 'syrnyky'),
-    R('lentil-soup', 'Суп-пюре з сочевиці', 'breakfast', 'lentil_soup', 'Заготовка|Зранку'),
-    R('salmon', 'Лосось із бататом, броколі й морквою', 'lunchbox', 'salmon_sweet_potato'),
-    R('meatballs', 'Курячі тефтелі з макаронами', 'lunchbox', 'chicken_meatballs', 'Тефтелі|Макарони'),
-    R('tuna-quinoa', 'Салат із тунцем, нутом і кіноа', 'lunchbox', 'tuna_quinoa_salad', 'Кіноа|Зібрати'),
-    R('turkey-rice', 'Індичка з бурим рисом', 'lunchbox', 'turkey_brown_rice'),
-    R('bulgur-bowl', 'Боул із булгуром і кабачком', 'lunchbox', 'lamb_bulgur_bowl'),
-    R('cinnabon', 'Сінабон + скрембл із помідорами', 'weekend', 'cinnamon_roll'),
-    R('chicken-couscous', 'Курка з печерицями й кус-кусом', 'weekend', 'chicken_couscous'),
-    R('baked-oatmeal', 'Запечена вівсянка з бананом і сиром', 'weekend', 'baked_oatmeal', 'Змішати|Запекти'),
-    R('crepes', 'Млинці з кленовим сиропом і skyr', 'weekend', 'crepes'),
+    R('shakshuka', 'Шакшука + сир із ягодами', 'breakfast', 'shakshuka', '', 'пн'),
+    R('oatmeal-bowl', 'Вівсяна каша з сиром, йогуртом і бананом', 'breakfast', 'oatmeal_bowl', '', 'вт'),
+    R('chicken-soup', 'Курячий суп із гречкою й капустою', 'breakfast', 'chicken_buckwheat_soup', 'Заготовка|Зранку', 'вт|ср'),
+    R('syrnyky', 'Сирники з йогуртом і ягодами', 'breakfast', 'syrnyky', '', 'чт'),
+    R('lentil-soup', 'Суп-пюре з сочевиці', 'breakfast', 'lentil_soup', 'Заготовка|Зранку', 'ср|пт'),
+    R('salmon', 'Лосось із бататом, броколі й морквою', 'lunchbox', 'salmon_sweet_potato', '', 'нд'),
+    R('meatballs', 'Курячі тефтелі з макаронами', 'lunchbox', 'chicken_meatballs', 'Тефтелі|Макарони', 'нд|пн'),
+    R('tuna-quinoa', 'Салат із тунцем, нутом і кіноа', 'lunchbox', 'tuna_quinoa_salad', 'Кіноа|Зібрати', 'нд|ср'),
+    R('turkey-rice', 'Індичка з бурим рисом', 'lunchbox', 'turkey_brown_rice', '', 'ср'),
+    R('bulgur-bowl', 'Боул із булгуром і кабачком', 'lunchbox', 'lamb_bulgur_bowl', '', 'ср'),
+    R('cinnabon', 'Сінабон + скрембл із помідорами', 'weekend', 'cinnamon_roll', '', 'сб'),
+    R('chicken-couscous', 'Курка з печерицями й кус-кусом', 'weekend', 'chicken_couscous', '', 'сб'),
+    R('baked-oatmeal', 'Запечена вівсянка з бананом і сиром', 'weekend', 'baked_oatmeal', 'Змішати|Запекти', 'сб|нд'),
+    R('crepes', 'Млинці з кленовим сиропом і skyr', 'weekend', 'crepes', '', 'нд'),
   ],
   // [recipeId, stage, name, qty, note?, optional?]
   ingredients: [
@@ -298,8 +298,9 @@ export const SEED = {
   ],
 };
 
-function R(id, name, category, icon, stages = '') {
-  return { id, name, category, icon, stages, active: 'true', updatedAt: T };
+// days: дні тижня, коли зазвичай готуєш; для рецепта з етапами — через «|» у тому ж порядку, що й stages.
+function R(id, name, category, icon, stages = '', days = '') {
+  return { id, name, category, icon, stages, days, active: 'true', updatedAt: T };
 }
 
 /** Сід → рядки таблиці (усе текстом, як повертає Apps Script). */

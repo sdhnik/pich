@@ -124,6 +124,7 @@ img { display: block; object-fit: contain; }
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 16px; }
 .rcard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 136px; padding: 18px 12px 14px; background: #fff; border-radius: 20px; border: 3px solid transparent; box-shadow: var(--shadow); text-align: center; transition: border-color .15s ease; }
 .rcard.on { border-color: var(--accent); }
+.usual { font-size: 14px; font-weight: 700; color: var(--accent-ink); }
 .rcard-name { font-size: 17px; font-weight: 700; line-height: 1.25; }
 .rcard-num { position: absolute; top: 10px; left: 10px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 16px; font-weight: 800; display: grid; place-items: center; }
 .selbar { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 16px; background: #fff; border-radius: 999px; box-shadow: 0 10px 32px rgba(20, 40, 30, .14); white-space: nowrap; animation: rise .2s ease; }

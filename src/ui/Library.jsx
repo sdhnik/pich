@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { librarySections } from '../core/recipes.js';
+import { librarySections, isUsual, usualLabel } from '../core/recipes.js';
 import * as S from '../core/session.js';
 import { Dish, Ico, Logo, Dialog } from './components.jsx';
 
@@ -19,7 +19,8 @@ function continueText(s, now) {
 export function Library({ cards, demo, connected, sync, session, now, onCook, onContinue, onDiscard, onSync, onDemo }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
-  const sections = librarySections(cards, new Date());
+  const today = new Date();
+  const sections = librarySections(cards, today);
   const byKey = new Map(cards.map((c) => [c.key, c]));
   const picked = sel.map((k) => byKey.get(k)).filter(Boolean);
 
@@ -98,6 +99,7 @@ export function Library({ cards, demo, connected, sync, session, now, onCook, on
                     <Dish dish={c} size={72} img={54} class="soft" />
                     <span class="rcard-name">{c.name}</span>
                     {c.stage && <span class="pill">{c.stage}</span>}
+                    {isUsual(c, today) && <span class="usual">{usualLabel(today)}</span>}
                   </button>
                 );
               })}

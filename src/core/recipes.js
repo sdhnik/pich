@@ -53,10 +53,13 @@ export function buildLibrary({ recipes = [], ingredients = [], steps = [], produ
       id, name: str(r.name), category: CATEGORIES.some((c) => c.id === str(r.category)) ? str(r.category) : 'breakfast',
       icon: str(r.icon), stages,
     };
-    for (const stage of stages) {
+    const dayParts = str(r.days).split('|');
+    for (const [si, stage] of stages.entries()) {
+      // «нд|пн» — по частині на етап; одна частина без «|» стосується всіх етапів.
+      const days = parseDays(dayParts.length > 1 ? dayParts[si] : dayParts[0]);
       const ing = ingredients.filter((x) => str(x.recipeId) === id && sameStage(x.stage, stage, stages)).sort(byOrder);
       const st = steps.filter((x) => str(x.recipeId) === id && sameStage(x.stage, stage, stages)).sort(byOrder);
-      out.push(buildDish(recipe, stage, ing, st, productById));
+      out.push({ ...buildDish(recipe, stage, ing, st, productById), days });
     }
   }
   return out;
@@ -119,11 +122,28 @@ export function parseItems(v) {
 /** Чи це не останній етап рецепта (тоді фініш — «Заготовку завершено»). */
 export const isPrepStage = (dish) => dish.stages.length > 1 && dish.stage !== dish.stages[dish.stages.length - 1];
 
-/** Розділи бібліотеки: у вихідні «Вихідні» першою. */
+const DAY_KEYS = [['нд', 'неділ'], ['пн', 'понеділ'], ['вт', 'вівтор'], ['ср', 'серед'], ['чт', 'четвер'], ['пт', "п'ятниц", 'пʼятниц', 'пятниц'], ['сб', 'субот']];
+
+/** «пн, ср» / «понеділок» → [1, 3] (0 = неділя, як у Date.getDay). */
+export function parseDays(v) {
+  return [...new Set(low(v).replace(/[’`ʼ]/g, "'").split(/[,;\s]+/).filter(Boolean)
+    .map((w) => DAY_KEYS.findIndex((keys) => keys.some((k) => w.startsWith(k))))
+    .filter((i) => i >= 0))].sort();
+}
+
+const USUAL = ['у неділю', 'у понеділок', 'у вівторок', 'у середу', 'у четвер', "у п'ятницю", 'у суботу'];
+export const usualLabel = (date = new Date()) => `Зазвичай ${USUAL[date.getDay()]}`;
+export const isUsual = (card, date = new Date()) => (card.days || []).includes(date.getDay());
+
+/** Розділи бібліотеки: у вихідні «Вихідні» першою; усередині — спершу те, що зазвичай готуєш сьогодні. */
 export function librarySections(cards, date = new Date()) {
   const weekend = date.getDay() === 0 || date.getDay() === 6;
   const order = weekend ? ['weekend', 'breakfast', 'lunchbox'] : ['breakfast', 'lunchbox', 'weekend'];
   return order
-    .map((id) => ({ id, title: CATEGORIES.find((c) => c.id === id).title, items: cards.filter((c) => c.category === id) }))
+    .map((id) => {
+      const all = cards.filter((c) => c.category === id);
+      const items = all.filter((c) => isUsual(c, date)).concat(all.filter((c) => !isUsual(c, date)));
+      return { id, title: CATEGORIES.find((c) => c.id === id).title, items };
+    })
     .filter((s) => s.items.length);
 }

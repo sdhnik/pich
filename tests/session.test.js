@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildLibrary, parseItems, librarySections } from '../src/core/recipes.js';
+import { buildLibrary, parseItems, librarySections, parseDays, usualLabel } from '../src/core/recipes.js';
 import { seedRows } from '../src/core/seed.js';
 import * as S from '../src/core/session.js';
 
@@ -41,6 +41,19 @@ describe('бібліотека', () => {
   });
   it('items розбираються', () => {
     expect(parseItems('Рис=100 г; Сіль ;')).toEqual([{ key: 'Рис', qty: '100 г' }, { key: 'Сіль', qty: '' }]);
+  });
+  it('дні тижня: по етапах, сьогоднішні — першими', () => {
+    expect(parseDays('пн, ср')).toEqual([1, 3]);
+    expect(parseDays("П'ятниця нд")).toEqual([0, 5]);
+    expect(card('meatballs/Тефтелі').days).toEqual([0]);
+    expect(card('meatballs/Макарони').days).toEqual([1]);
+    const mon = new Date(2026, 10, 30);
+    const secs = librarySections(lib, mon);
+    expect(secs[0].items[0].key).toBe('shakshuka/');
+    expect(secs[1].items[0].key).toBe('meatballs/Макарони');
+    expect(usualLabel(mon)).toBe('Зазвичай у понеділок');
+    const sun = librarySections(lib, new Date(2026, 10, 29));
+    expect(sun.find((x) => x.id === 'lunchbox').items.slice(0, 3).map((c) => c.key)).toEqual(['salmon/', 'meatballs/Тефтелі', 'tuna-quinoa/Кіноа']);
   });
   it('у суботу «Вихідні» першою', () => {
     const cards = [{ category: 'weekend' }, { category: 'breakfast' }];

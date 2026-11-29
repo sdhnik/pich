@@ -16,7 +16,7 @@ const SHEETS = {
   products: ['id', 'name', 'icon', 'packType', 'packSize', 'unit', 'daysPerPack', 'perWeek', 'storage', 'shelfLifeDays', 'archived', 'deleted', 'updatedAt'],
   events: ['id', 'date', 'productId', 'type', 'value', 'createdAt', 'seq'],
   // Книга рецептів (заповнюєте ви; застосунок лише читає)
-  recipes: ['id', 'name', 'category', 'icon', 'stages', 'active', 'updatedAt'],
+  recipes: ['id', 'name', 'category', 'icon', 'stages', 'days', 'active', 'updatedAt'],
   ingredients: ['recipeId', 'stage', 'order', 'productId', 'name', 'qty', 'note', 'grams', 'optional'],
   steps: ['recipeId', 'stage', 'order', 'text', 'tip', 'group', 'timerSec', 'timerLabel', 'kind', 'items'],
 };
@@ -31,7 +31,7 @@ function setup() {
     const cols = SHEETS[name];
     const existed = !!ss.getSheetByName(name);
     const sheet = ss.getSheetByName(name) || ss.insertSheet(name);
-    if (existed && KOMORA_SHEETS.indexOf(name) < 0) return; // аркуш рецептів уже є — нічого не переписуємо
+    if (existed && KOMORA_SHEETS.indexOf(name) < 0) { addMissingColumns(sheet, cols); return; } // аркуш рецептів уже є — лише дописуємо нові колонки
     sheet.getRange(1, 1, sheet.getMaxRows(), cols.length).setNumberFormat('@'); // усе як текст: дати не перетворюються
     sheet.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
     sheet.setFrozenRows(1);
@@ -70,6 +70,21 @@ function onEdit(e) {
   for (let r = e.range.getRow(); r <= e.range.getLastRow(); r++) {
     sheet.getRange(r, col).setValue(new Date().toISOString());
   }
+}
+
+/** Нові колонки (наприклад, days) дописуються праворуч, наявні не рухаються. */
+function addMissingColumns(sheet, cols) {
+  const last = Math.max(1, sheet.getLastColumn());
+  const head = sheet.getRange(1, 1, 1, last).getDisplayValues()[0].map(function (h) { return String(h).trim(); });
+  let at = head.length;
+  while (at > 0 && !head[at - 1]) at--;
+  cols.forEach(function (c) {
+    if (head.indexOf(c) >= 0) return;
+    at++;
+    sheet.getRange(1, at, sheet.getMaxRows(), 1).setNumberFormat('@');
+    sheet.getRange(1, at).setValue(c).setFontWeight('bold');
+    head[at - 1] = c;
+  });
 }
 
 /** Правка рецепта вручну → його updatedAt. */
@@ -217,7 +232,8 @@ function seedRecipes() {
   // Кожен аркуш перевіряємо окремо: якщо попередній запуск обірвався на півдорозі, повторний допише решту.
   const add = function (name, rows, idOf) {
     const sheet = ss.getSheetByName(name);
-    const cols = SHEETS[name];
+    // пишемо за заголовками аркуша: колонки могли переставити або дописати
+    const cols = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0].map(function (h) { return String(h).trim(); });
     const have = {};
     readByHeader(sheet).forEach(function (r) { have[idOf(r)] = true; });
     const values = rows.filter(function (r) { return !have[idOf(r)]; })
@@ -267,6 +283,7 @@ const SEED = {
    "category": "breakfast",
    "icon": "shakshuka",
    "stages": "",
+   "days": "пн",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -276,6 +293,7 @@ const SEED = {
    "category": "breakfast",
    "icon": "oatmeal_bowl",
    "stages": "",
+   "days": "вт",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -285,6 +303,7 @@ const SEED = {
    "category": "breakfast",
    "icon": "chicken_buckwheat_soup",
    "stages": "Заготовка|Зранку",
+   "days": "вт|ср",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -294,6 +313,7 @@ const SEED = {
    "category": "breakfast",
    "icon": "syrnyky",
    "stages": "",
+   "days": "чт",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -303,6 +323,7 @@ const SEED = {
    "category": "breakfast",
    "icon": "lentil_soup",
    "stages": "Заготовка|Зранку",
+   "days": "ср|пт",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -312,6 +333,7 @@ const SEED = {
    "category": "lunchbox",
    "icon": "salmon_sweet_potato",
    "stages": "",
+   "days": "нд",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -321,6 +343,7 @@ const SEED = {
    "category": "lunchbox",
    "icon": "chicken_meatballs",
    "stages": "Тефтелі|Макарони",
+   "days": "нд|пн",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -330,6 +353,7 @@ const SEED = {
    "category": "lunchbox",
    "icon": "tuna_quinoa_salad",
    "stages": "Кіноа|Зібрати",
+   "days": "нд|ср",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -339,6 +363,7 @@ const SEED = {
    "category": "lunchbox",
    "icon": "turkey_brown_rice",
    "stages": "",
+   "days": "ср",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -348,6 +373,7 @@ const SEED = {
    "category": "lunchbox",
    "icon": "lamb_bulgur_bowl",
    "stages": "",
+   "days": "ср",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -357,6 +383,7 @@ const SEED = {
    "category": "weekend",
    "icon": "cinnamon_roll",
    "stages": "",
+   "days": "сб",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -366,6 +393,7 @@ const SEED = {
    "category": "weekend",
    "icon": "chicken_couscous",
    "stages": "",
+   "days": "сб",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -375,6 +403,7 @@ const SEED = {
    "category": "weekend",
    "icon": "baked_oatmeal",
    "stages": "Змішати|Запекти",
+   "days": "сб|нд",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   },
@@ -384,6 +413,7 @@ const SEED = {
    "category": "weekend",
    "icon": "crepes",
    "stages": "",
+   "days": "нд",
    "active": "true",
    "updatedAt": "2026-11-29T00:00:00.000Z"
   }

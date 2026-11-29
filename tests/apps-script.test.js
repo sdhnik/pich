@@ -109,6 +109,17 @@ describe('Apps Script', () => {
     expect(res.steps).toHaveLength(seedRows().steps.length);
   });
 
+  it('стара таблиця без колонки days: setup дописує її, приклади пишуться за заголовками', () => {
+    const { ctx, ss, key } = load();
+    const old = ss.insertSheet('recipes');
+    old.getRange(1, 1, 1, 7).setValues([['id', 'name', 'category', 'icon', 'stages', 'active', 'updatedAt']]);
+    ctx.resetSeedRecipes();
+    const head = old.getRange(1, 1, 1, old.getLastColumn()).getDisplayValues()[0];
+    expect(head).toEqual(['id', 'name', 'category', 'icon', 'stages', 'active', 'updatedAt', 'days']);
+    const res = JSON.parse(ctx.doGet({ parameter: { action: 'recipes', key: key() } }).text);
+    expect(res.recipes.find((r) => r.id === 'meatballs')).toMatchObject({ days: 'нд|пн', active: 'true', stages: 'Тефтелі|Макарони' });
+  });
+
   it('clearData не чіпає рецепти', () => {
     const { ctx, ss } = load();
     ctx.seedRecipes();
