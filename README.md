@@ -33,6 +33,12 @@ npm run seed:gs   # оновити приклади в apps-script/Code.gs з sr
 Кожен пуш у `main`: тести → білд → GitHub Pages (**Settings → Pages → Source: GitHub Actions**).
 Адреса: `https://sdhnik.github.io/recipes/` — той самий origin, що й у Комори.
 
+## На планшеті
+
+Встановлення як застосунку (WebAPK) на IT-701A падає при запуску, тому використовується **ярлик Chrome**:
+Chrome → https://sdhnik.github.io/recipes/ → ⋮ → «Додати на головний екран» → «Створити ярлик».
+Перший тап розгортає сайт на весь екран (`src/fullscreen.js`); вимкнути — у вікні синхронізації.
+
 ## Таблиця
 
 Використовується таблиця Комори. Один раз:
