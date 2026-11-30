@@ -117,7 +117,7 @@ describe('Apps Script', () => {
     const head = old.getRange(1, 1, 1, old.getLastColumn()).getDisplayValues()[0];
     expect(head).toEqual(['id', 'name', 'category', 'icon', 'stages', 'active', 'updatedAt', 'days']);
     const res = JSON.parse(ctx.doGet({ parameter: { action: 'recipes', key: key() } }).text);
-    expect(res.recipes.find((r) => r.id === 'meatballs')).toMatchObject({ days: 'нд|пн', active: 'true', stages: 'Тефтелі|Макарони' });
+    expect(res.recipes.find((r) => r.id === 'meatballs')).toMatchObject({ days: 'вт', active: 'true', stages: '' });
   });
 
   it('clearData не чіпає рецепти', () => {

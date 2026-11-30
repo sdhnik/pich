@@ -3,7 +3,36 @@ import { buildLibrary, parseItems, librarySections, parseDays, usualLabel } from
 import { seedRows } from '../src/core/seed.js';
 import * as S from '../src/core/session.js';
 
-const lib = buildLibrary(seedRows());
+// Невеликий стабільний набір для логіки; меню перевіряється окремо внизу.
+const ROWS = {
+  recipes: [
+    { id: 'a', name: 'Страва А', category: 'breakfast', icon: 'shakshuka', days: 'пн' },
+    { id: 'b', name: 'Страва Б', category: 'breakfast', icon: '' },
+    { id: 'c', name: 'Страва В', category: 'lunchbox', icon: 'lentil_soup', stages: 'Заготовка|Зранку', days: 'нд|пн' },
+    { id: 'off', name: 'Схована', category: 'weekend', active: 'false' },
+  ],
+  ingredients: [
+    { recipeId: 'a', order: '2', name: 'Сіль', qty: '' },
+    { recipeId: 'a', order: '1', name: 'Філе індички', qty: '250 г' },
+    { recipeId: 'a', order: '3', name: 'Перець солодкий', qty: '1 шт.' },
+    { recipeId: 'b', order: '1', name: 'Яйця', qty: '2 шт.' },
+    { recipeId: 'c', stage: 'Заготовка', order: '1', name: 'Червона сочевиця', qty: '80 г' },
+    { recipeId: 'c', stage: 'Зранку', order: '1', name: 'Яйця', qty: '2 шт.' },
+  ],
+  steps: [
+    { recipeId: 'a', order: '1', text: 'Наріж **індичку**', items: 'Філе індички=250 г; Сіль' },
+    { recipeId: 'a', order: '2', text: 'Смаж 3 хв', timerSec: '180', timerLabel: 'Смаження', kind: 'wait' },
+    { recipeId: 'a', order: '3', text: 'Туши 10 хв', timerSec: '600', timerLabel: 'Тушкування', kind: 'parallel' },
+    { recipeId: 'a', order: '4', text: 'Подавай' },
+    { recipeId: 'b', order: '1', text: 'Крок 1' },
+    { recipeId: 'b', order: '2', text: 'Крок 2' },
+    { recipeId: 'c', stage: 'Заготовка', order: '1', text: 'Вари 15 хв', timerSec: '900', timerLabel: 'Суп', kind: 'wait' },
+    { recipeId: 'c', stage: 'Заготовка', order: '2', text: 'Блендер' },
+    { recipeId: 'c', stage: 'Зранку', order: '1', text: 'Розігрій' },
+  ],
+  products: [],
+};
+const lib = buildLibrary(ROWS);
 const card = (key) => lib.find((c) => c.key === key);
 const T0 = 1_000_000;
 
@@ -15,29 +44,15 @@ function cookingWith(keys) {
 }
 
 describe('бібліотека', () => {
-  it('картка = рецепт + етап', () => {
-    expect(lib).toHaveLength(19);
-    expect(lib.filter((c) => c.recipeId === 'meatballs').map((c) => c.key)).toEqual(['meatballs/Тефтелі', 'meatballs/Макарони']);
-  });
-  it('кожен продукт кроку є серед інгредієнтів', () => {
-    for (const c of lib) for (const st of c.steps) for (const it of st.items) expect(c.ingredients.map((x) => x.name), `${c.key}: ${it.name}`).toContain(it.name);
+  it('картка = рецепт + етап, неактивні сховані, порядок за order', () => {
+    expect(lib.map((c) => c.key)).toEqual(['a/', 'b/', 'c/Заготовка', 'c/Зранку']);
+    expect(card('a/').ingredients.map((x) => x.name)).toEqual(['Філе індички', 'Сіль', 'Перець солодкий']);
   });
   it('продукти кроку беруться з інгредієнтів за назвою', () => {
-    const st = card('turkey-rice/').steps[1];
-    expect(st.items.map((x) => [x.name, x.qty, x.icon])).toEqual([['Філе індички', '250 г', 'chicken'], ['Соєвий соус', '0,5 ст. л.', 'soy_sauce']]);
+    expect(card('a/').steps[0].items.map((x) => [x.name, x.qty, x.icon])).toEqual([['Філе індички', '250 г', 'chicken'], ['Сіль', '', 'salt']]);
   });
-  it('спеції й зелень — окремо', () => {
-    const small = card('bulgur-bowl/').ingredients.filter((x) => x.small).map((x) => x.name);
-    expect(small).toEqual(['Кмин', 'Паприка', 'Сіль', 'Кріп', 'Петрушка']);
-    expect(card('shakshuka/').ingredients.find((x) => x.name === 'Перець солодкий').small).toBe(false);
-  });
-  it('неактивні рецепти не показуються, порядок за order', () => {
-    const rows = seedRows();
-    rows.recipes.find((r) => r.id === 'turkey-rice').active = 'false';
-    rows.steps.reverse();
-    const l = buildLibrary(rows);
-    expect(l.find((c) => c.recipeId === 'turkey-rice')).toBeUndefined();
-    expect(l.find((c) => c.key === 'syrnyky/').steps[0].text).toMatch(/^Змели/);
+  it('спеції — окремо, солодкий перець — ні', () => {
+    expect(card('a/').ingredients.filter((x) => x.small).map((x) => x.name)).toEqual(['Сіль']);
   });
   it('items розбираються', () => {
     expect(parseItems('Рис=100 г; Сіль ;')).toEqual([{ key: 'Рис', qty: '100 г' }, { key: 'Сіль', qty: '' }]);
@@ -45,15 +60,11 @@ describe('бібліотека', () => {
   it('дні тижня: по етапах, сьогоднішні — першими', () => {
     expect(parseDays('пн, ср')).toEqual([1, 3]);
     expect(parseDays("П'ятниця нд")).toEqual([0, 5]);
-    expect(card('meatballs/Тефтелі').days).toEqual([0]);
-    expect(card('meatballs/Макарони').days).toEqual([1]);
+    expect(card('c/Заготовка').days).toEqual([0]);
+    expect(card('c/Зранку').days).toEqual([1]);
     const mon = new Date(2026, 10, 30);
-    const secs = librarySections(lib, mon);
-    expect(secs[0].items[0].key).toBe('shakshuka/');
-    expect(secs[1].items[0].key).toBe('meatballs/Макарони');
     expect(usualLabel(mon)).toBe('Зазвичай у понеділок');
-    const sun = librarySections(lib, new Date(2026, 10, 29));
-    expect(sun.find((x) => x.id === 'lunchbox').items.slice(0, 3).map((c) => c.key)).toEqual(['salmon/', 'meatballs/Тефтелі', 'tuna-quinoa/Кіноа']);
+    expect(librarySections([card('b/'), card('a/')], mon)[0].items.map((c) => c.key)).toEqual(['a/', 'b/']);
   });
   it('у суботу «Вихідні» першою', () => {
     const cards = [{ category: 'weekend' }, { category: 'breakfast' }];
@@ -64,14 +75,14 @@ describe('бібліотека', () => {
 
 describe('продукти', () => {
   it('наступна страва заблокована, поки не відмічено все', () => {
-    let s = S.newSession([card('turkey-rice/'), card('syrnyky/')], T0);
+    let s = S.newSession([card('a/'), card('b/')], T0);
     expect(S.isLocked(s, 1)).toBe(true);
     expect(S.productsNext(s)).toBe(s);
     s.dishes[0].ingredients.forEach((x) => { s = S.toggleProduct(s, 0, x.key); });
     expect(S.isLocked(s, 1)).toBe(false);
     s = S.productsNext(s);
     expect(s.cur).toBe(1);
-    s.dishes[1].ingredients.forEach((x) => { s = S.toggleProduct(s, 1, x.key); });
+    s = S.toggleProduct(s, 1, '0');
     s = S.productsNext(s);
     expect(s.phase).toBe('cooking');
   });
@@ -79,8 +90,7 @@ describe('продукти', () => {
 
 describe('кроки й таймери', () => {
   it('wait: «Далі» лише після таймера; +1 хв і «Готово раніше»', () => {
-    let s = cookingWith(['syrnyky/']);
-    s = S.next(S.next(S.next(s, T0), T0), T0); // крок 4 — перший бік
+    let s = S.next(cookingWith(['a/']), T0);
     expect(S.nextState(s, T0)).toMatchObject({ blocked: true, label: 'Спершу запусти таймер' });
     s = S.startTimer(s, T0);
     expect(S.nextState(s, T0 + 1000).label).toBe('Чекаємо · 2:59');
@@ -93,66 +103,78 @@ describe('кроки й таймери', () => {
     expect(S.ringing(s, T0 + 999_999)).toBeUndefined();
   });
 
-  it('parallel: «Далі» одразу, таймер стартує сам', () => {
-    let s = cookingWith(['turkey-rice/']);
-    expect(S.nextState(s, T0).blocked).toBe(false);
-    s = S.next(s, T0);
-    expect(s.step[0]).toBe(1);
-    expect(s.timers).toHaveLength(1);
-    expect(s.timers[0]).toMatchObject({ label: 'Рис', endsAt: T0 + 1_800_000 });
-  });
-
-  it('останній крок заблокований, поки йде таймер цієї страви', () => {
-    let s = cookingWith(['turkey-rice/']);
-    s = S.next(s, T0); // рис пішов
-    s = S.next(s, T0);
-    for (let i = 2; i < 6; i++) { s = S.startTimer(s, T0); s = S.next(s, T0 + 400_000); }
-    expect(s.step[0]).toBe(5);
-    s = S.startTimer(s, T0 + 400_000);
-    expect(S.nextState(s, T0 + 470_000)).toMatchObject({ blocked: true });
-    expect(S.nextState(s, T0 + 470_000).label).toMatch(/^Чекаємо: рис/);
-    s = S.next(s, T0 + 1_800_000);
+  it('parallel: «Далі» одразу, таймер стартує сам; останній крок чекає таймери страви', () => {
+    let s = S.next(cookingWith(['a/']), T0);
+    s = S.next(S.startTimer(s, T0), T0 + 180_000);
+    expect(S.nextState(s, T0 + 180_000).blocked).toBe(false);
+    s = S.next(s, T0 + 180_000);
+    expect(s.timers.at(-1)).toMatchObject({ label: 'Тушкування', endsAt: T0 + 780_000 });
+    expect(S.nextState(s, T0 + 200_000)).toMatchObject({ blocked: true });
+    expect(S.nextState(s, T0 + 200_000).label).toMatch(/^Чекаємо: тушкування/);
+    s = S.next(s, T0 + 780_000);
     expect(s.phase).toBe('finish');
-  });
-
-  it('дві страви: завершена згортається, активна перемикається; фініш після останньої', () => {
-    let s = cookingWith(['syrnyky/', 'crepes/']);
-    s = S.activate(s, 1);
-    s = S.next(s, T0);
-    s = S.next(s, T0);
-    expect(s.done).toEqual([false, true]);
-    expect(s.active).toBe(0);
     expect(S.finishKind(s)).toBe('meal');
   });
 
-  it('довге очікування підказує іншу страву', () => {
-    let s = cookingWith(['lentil-soup/Заготовка', 'syrnyky/']);
-    s = S.startTimer(s, T0); s = S.next(s, T0 + 240_000);
-    s = S.startTimer(s, T0 + 240_000); s = S.next(s, T0 + 270_000);
-    s = S.startTimer(s, T0 + 270_000);
-    expect(S.waitHint(s, T0 + 280_000)).toBe(1);
+  it('дві страви: завершена згортається, активна перемикається', () => {
+    let s = cookingWith(['a/', 'b/']);
+    s = S.activate(s, 1);
+    s = S.next(S.next(s, T0), T0);
+    expect(s.done).toEqual([false, true]);
+    expect(s.active).toBe(0);
+  });
+
+  it('довге очікування підказує іншу страву; заготовка на фініші', () => {
+    let s = cookingWith(['c/Заготовка', 'b/']);
+    s = S.startTimer(s, T0);
+    expect(S.waitHint(s, T0 + 10_000)).toBe(1);
     expect(S.finishKind(s)).toBe('prep');
   });
 
   it('перехід до кроку таймера і повернення', () => {
-    let s = cookingWith(['turkey-rice/']);
-    s = S.next(s, T0); s = S.next(s, T0);
-    expect(s.step[0]).toBe(2);
+    let s = S.next(cookingWith(['a/']), T0);
+    s = S.next(S.startTimer(s, T0), T0 + 180_000);
+    s = S.next(s, T0 + 180_000);
+    expect(s.step[0]).toBe(3);
     s = S.goTimer(s, s.timers[0].id);
-    expect(s.step[0]).toBe(0);
-    expect(s.resume[0]).toBe(2);
+    expect(s.step[0]).toBe(1);
+    expect(s.resume[0]).toBe(3);
     s = S.resumeGo(s);
-    expect(s.step[0]).toBe(2);
+    expect(s.step[0]).toBe(3);
     expect(s.resume[0]).toBe(0);
   });
 
   it('смуга таймерів: завершений зникає, коли страва пішла далі', () => {
-    let s = cookingWith(['syrnyky/']);
-    s = S.next(S.next(S.next(s, T0), T0), T0);
+    let s = S.next(cookingWith(['a/']), T0);
     s = S.startTimer(s, T0);
     expect(S.barTimers(s, T0 + 200_000)).toHaveLength(1);
     s = S.next(s, T0 + 200_000);
     expect(S.barTimers(s, T0 + 200_000)).toHaveLength(0);
+  });
+});
+
+describe('меню (seed)', () => {
+  const menu = buildLibrary(seedRows());
+  it('14 страв, по одній на день у кожній категорії', () => {
+    expect(menu).toHaveLength(14);
+    const mon = librarySections(menu, new Date(2026, 10, 30));
+    expect(mon.map((x) => x.items[0].key)).toEqual(['shakshuka/', 'salmon/', 'cinnabon/']);
+  });
+  it('кожен продукт кроку є серед інгредієнтів, і кожен інгредієнт десь використано', () => {
+    for (const c of menu) {
+      const names = c.ingredients.map((x) => x.name);
+      for (const st of c.steps) for (const it of st.items) expect(names, `${c.key}: ${it.name}`).toContain(it.name);
+      for (const n of names) expect(c.steps.some((st) => st.items.some((it) => it.name === n)), `${c.key}: ${n}`).toBe(true);
+    }
+  });
+  it('без води серед продуктів і без порожніх іконок', () => {
+    for (const c of menu) for (const x of c.ingredients) {
+      expect(x.name).not.toMatch(/^вода/i);
+      expect(x.icon, `${c.key}: ${x.name}`).not.toBe('cart');
+    }
+  });
+  it('останній крок кожної страви — без власного таймера', () => {
+    for (const c of menu) expect(c.steps.at(-1).sec, c.key).toBe(0);
   });
 });
 
