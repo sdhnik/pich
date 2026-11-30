@@ -208,7 +208,7 @@ img { display: block; object-fit: contain; }
 .timer-run b { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
 .par { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-radius: 18px; background: var(--mint); font-size: 19px; font-weight: 700; line-height: 1.3; color: var(--ink); text-align: left; }
 .par svg { flex-shrink: 0; }
-.par.hint span { flex: 1; }
+.par.hint .hint-text { flex: 1; }
 .act-foot { margin-top: auto; display: flex; gap: 12px; flex-shrink: 0; }
 .btn.back { height: 68px; padding: 0 28px; border-radius: 18px; background: var(--soft); color: var(--ink); font-size: 19px; }
 .btn.back.off { color: var(--off); }

@@ -90,7 +90,7 @@ export function Cooking({ s, now, ring, on }) {
             {hintTo !== null && (
               <button class="par hint" onClick={() => on.activate(hintTo)}>
                 <Dish dish={s.dishes[hintTo]} size={44} img={30} class="white" />
-                <span>Поки чекаєш — перейди до страви «{s.dishes[hintTo].name}»</span>
+                <span class="hint-text">Поки чекаєш — перейди до страви «{s.dishes[hintTo].name}»</span>
                 <Ico name="arrow" size={24} color="#2E7D57" width={2.6} />
               </button>
             )}
