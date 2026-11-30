@@ -90,7 +90,10 @@ export function Cooking({ s, now, ring, on }) {
             {hintTo !== null && (
               <button class="par hint" onClick={() => on.activate(hintTo)}>
                 <Dish dish={s.dishes[hintTo]} size={44} img={30} class="white" />
-                <span class="hint-text">Поки чекаєш — перейди до страви «{s.dishes[hintTo].name}»</span>
+                <span class="hint-text">
+                  Поки чекаєш — перейди до страви «{s.dishes[hintTo].name}»
+                  <small>Там крок {s.step[hintTo] + 1} з {s.dishes[hintTo].steps.length}</small>
+                </span>
                 <Ico name="arrow" size={24} color="#2E7D57" width={2.6} />
               </button>
             )}
@@ -122,7 +125,7 @@ export function Cooking({ s, now, ring, on }) {
               const run = s.timers.filter((tm) => tm.dish === i && S.leftSec(tm, now) > 0).slice(-1)[0];
               const sst = x.steps[s.step[i]];
               return (
-                <button class="side-card" key={x.key} onClick={() => on.activate(i)}>
+                <button class={`side-card ${i === hintTo ? 'next-up' : ''}`} key={x.key} onClick={() => on.activate(i)}>
                   <span class="side-top">
                     <Dish dish={x} size={44} img={30} class="white" />
                     <span><b>{x.name}{x.stage ? ` · ${x.stage.toLowerCase()}` : ''}</b><small>Крок {s.step[i] + 1} з {x.steps.length}</small></span>

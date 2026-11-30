@@ -64,8 +64,9 @@ export function Products({ s, onToggle, onTab, onNext, onExit }) {
                 </span>
                 <span class="pcard-text">
                   <span class="pcard-name">{x.name}</span>
-                  {x.qty && <span class="pcard-qty">{x.qty}</span>}
-                  {x.sub && <span class="pcard-sub">{x.sub}</span>}
+                  {(x.qty || x.sub) && (
+                    <span class="pcard-qty">{x.qty}{x.sub && <small>{x.qty ? ' · ' : ''}{x.sub}</small>}</span>
+                  )}
                 </span>
               </button>
             );

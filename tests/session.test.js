@@ -124,11 +124,34 @@ describe('кроки й таймери', () => {
     expect(s.active).toBe(0);
   });
 
-  it('довге очікування підказує іншу страву; заготовка на фініші', () => {
+  it('очікування підказує іншу страву; заготовка на фініші', () => {
     let s = cookingWith(['c/Заготовка', 'b/']);
     s = S.startTimer(s, T0);
     expect(S.waitHint(s, T0 + 10_000)).toBe(1);
+    expect(S.waitHint(s, T0 + 850_000)).toBe(null); // лишилось менше хвилини
     expect(S.finishKind(s)).toBe('prep');
+  });
+
+  it('підказка працює в обидва боки й не веде до страви, що теж чекає', () => {
+    let s = cookingWith(['a/', 'c/Заготовка']);
+    s = S.next(s, T0);
+    s = S.startTimer(s, T0); // А чекає «Смаження» 3 хв
+    expect(S.waitHint(s, T0 + 1000)).toBe(1);
+    s = S.activate(s, 1);
+    expect(S.waitHint(s, T0 + 1000)).toBe(null); // В ще нічого не чекає
+    s = S.startTimer(s, T0 + 1000); // тепер і В чекає «Суп»
+    expect(S.waitHint(s, T0 + 2000)).toBe(null); // А теж чекає — не пропонуємо
+    expect(S.waitHint(s, T0 + 181_000)).toBe(0); // А дочекалась — тепер В пропонує повернутись до А
+    s = S.activate(s, 0);
+    expect(S.waitHint(s, T0 + 181_000)).toBe(null);
+  });
+
+  it('останній крок, що чекає таймери, теж підказує іншу страву', () => {
+    let s = cookingWith(['a/', 'b/']);
+    s = S.next(s, T0);
+    s = S.next(S.startTimer(s, T0), T0 + 180_000);
+    s = S.next(s, T0 + 180_000); // паралельне тушкування 10 хв, останній крок
+    expect(S.waitHint(s, T0 + 200_000)).toBe(1);
   });
 
   it('перехід до кроку таймера і повернення', () => {

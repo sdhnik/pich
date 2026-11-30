@@ -3,7 +3,7 @@
 
 import { isPrepStage } from './recipes.js';
 
-export const LONG_WAIT_SEC = 600; // від 10 хв — підказка «перейди до іншої страви»
+export const MIN_SWITCH_SEC = 60; // чекати лишилось від хвилини — є сенс перейти до іншої страви
 const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 const set = (arr, i, v) => { const a = arr.slice(); a[i] = v; return a; };
 
@@ -146,15 +146,33 @@ export function resumeGo(s) {
   return { ...s, step: set(s.step, di, to), resume: set(s.resume, di, 0) };
 }
 
-/** Підказка «Поки чекаєш — перейди до страви …»: довгий таймер на поточному кроці і є інша відкрита страва. */
+/** Скільки секунд страва di ще чекає на свій таймер, щоб піти далі (0 — не чекає). */
+export function waitingSec(s, di, now = Date.now()) {
+  if (s.done[di]) return 0;
+  const si = s.step[di];
+  const d = s.dishes[di];
+  const st = d.steps[si];
+  const t = timerOf(s, di, si);
+  if (st?.kind === 'wait' && t) return leftSec(t, now);
+  if (si >= d.steps.length - 1) return Math.max(0, ...runningOf(s, di, now).map((x) => leftSec(x, now)));
+  return 0;
+}
+
+/** Чи можна зараз щось робити в страві di: не завершена й не стоїть в очікуванні таймера. */
+export const canAct = (s, di, now = Date.now()) => !s.done[di] && waitingSec(s, di, now) === 0;
+
+/**
+ * Підказка «Поки чекаєш — перейди до страви …»: активна страва стоїть на таймері (від хвилини),
+ * а інша страва зараз має що робити. Працює в обидва боки; страву, що теж чекає, не пропонуємо.
+ */
 export function waitHint(s, now = Date.now()) {
   const di = s.active;
-  const si = s.step[di];
-  const st = s.dishes[di].steps[si];
-  const t = timerOf(s, di, si);
-  if (!st || st.kind !== 'wait' || !t || leftSec(t, now) <= 0 || st.sec < LONG_WAIT_SEC) return null;
-  const to = nextOpen(s.done, di);
-  return to < 0 ? null : to;
+  if (waitingSec(s, di, now) < MIN_SWITCH_SEC) return null;
+  for (let k = 1; k < s.dishes.length; k++) {
+    const j = (di + k) % s.dishes.length;
+    if (canAct(s, j, now)) return j;
+  }
+  return null;
 }
 
 /** Фініш: заготовка, якщо хоч одна страва — не останній етап рецепта. */
