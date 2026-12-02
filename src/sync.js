@@ -26,6 +26,9 @@ async function request(url, options) {
   return body;
 }
 
+/** Скрипт у таблиці ще без етапу 2: старий doPost відповідає ok, але нічого з цього не записує. */
+export const STALE = 'Скрипт у таблиці старий: набори, журнал і зв’язки не записуються. Вставте новий Code.gs, запустіть setup і розгорніть нову версію';
+
 const withParams = (url, params) => `${url}${url.includes('?') ? '&' : '?'}${new URLSearchParams(params)}`;
 
 /** Перевірка адреси й ключа. Кидає помилку, якщо скрипт ще старий (без рецептів). */
@@ -44,6 +47,7 @@ export async function pullRecipes({ syncUrl, syncKey }) {
     sets: body.sets || [],
     products: body.products || [],
     events: body.events || [],
+    stale: body.sets === undefined, // старий скрипт не віддає наборів
   };
 }
 
@@ -54,9 +58,11 @@ export async function pullRecipes({ syncUrl, syncKey }) {
 export async function pushOutbox({ syncUrl, syncKey }, outbox) {
   if (!outbox.length) return;
   const pick = (kind) => outbox.filter((o) => o.kind === kind).map((o) => o.data);
-  await request(syncUrl.trim(), {
+  const body = await request(syncUrl.trim(), {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ key: syncKey.trim(), recipesApp: true, cooklog: pick('cooklog'), sets: pick('set'), links: pick('link') }),
   });
+  if (body.setsUpserted === undefined) throw new SyncError(STALE);
+  return body;
 }

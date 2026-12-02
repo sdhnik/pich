@@ -74,7 +74,7 @@ function SetDialog({ title, set, cards, onSave, onDelete, onClose }) {
   );
 }
 
-export function Library({ cards, sets, maybeOut, linksAsk, demo, connected, sync, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onSaveSet, onEditSet, onDeleteSet }) {
+export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connected, sync, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onSaveSet, onEditSet, onDeleteSet }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
   const [setDlg, setSetDlg] = useState(null); // { mode: 'new' } | { mode: 'edit', set }
@@ -138,6 +138,13 @@ export function Library({ cards, sets, maybeOut, linksAsk, demo, connected, sync
           <div class="note-card">
             <span>{linksAsk} {S.plural(linksAsk, ['продукт рецептів можна', 'продукти рецептів можна', 'продуктів рецептів можна'])} зв'язати з товарами Комори</span>
             <button class="btn soft small" onClick={onLinks}><Ico name="link" size={20} color="#3C423E" /> Зв'язати</button>
+          </div>
+        )}
+
+        {unsent && unsent.count > 0 && sync.status !== 'error' && (
+          <div class="note-card warn">
+            <span>Не записано в таблицю ({unsent.count}): {unsent.error}. Спробую ще при наступній синхронізації.</span>
+            <button class="btn soft small" onClick={onSync}>Деталі</button>
           </div>
         )}
 

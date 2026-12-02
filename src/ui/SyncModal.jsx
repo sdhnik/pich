@@ -12,7 +12,7 @@ const fmtTime = (iso) => {
   return today ? `сьогодні, ${hm}` : `${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}, ${hm}`;
 };
 
-export function SyncModal({ settings, sync, onClose, onSave, onSyncNow, onDisconnect, onLinks, linksLeft = 0 }) {
+export function SyncModal({ settings, sync, onClose, onSave, onSyncNow, onDisconnect, onLinks, linksLeft = 0, unsent = 0, pushError = '' }) {
   const [url, setUrl] = useState(settings.syncUrl);
   const [key, setKey] = useState(settings.syncKey);
   const [check, setCheck] = useState({ state: 'idle', msg: '' });
@@ -66,6 +66,7 @@ export function SyncModal({ settings, sync, onClose, onSave, onSyncNow, onDiscon
         <dl class="facts">
           <dt>Остання синхронізація</dt><dd>{fmtTime(sync.lastSync)}</dd>
           {sync.status === 'error' && <><dt>Помилка</dt><dd class="err">{sync.error}</dd></>}
+          {unsent > 0 && <><dt>Чекає запису в таблицю</dt><dd class={pushError ? 'err' : ''}>{unsent}{pushError && pushError !== sync.error ? ` · ${pushError}` : ''}</dd></>}
         </dl>
         <button class="btn accent wide" onClick={connectOrSync} disabled={!url || !key || sync.status === 'busy'}>
           <Ico name="refresh" size={22} color="#FFFFFF" />

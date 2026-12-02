@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getMeta, setMeta, delMeta } from '../db.js';
-import { pullRecipes, pushOutbox } from '../sync.js';
+import { pullRecipes, pushOutbox, STALE } from '../sync.js';
 import { buildLibrary } from '../core/recipes.js';
 import { planLinks, applyLinks } from '../core/link.js';
 import { outOfStock, todayISO } from '../core/stock.js';
@@ -27,6 +27,7 @@ export function App() {
   const [syncOpen, setSyncOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
   const [outbox, setOutboxState] = useState([]); // зміни, що ще не дійшли до таблиці
+  const [pushError, setPushError] = useState('');
   const [now, setNow] = useState(Date.now());
   const sessionRef = useRef(null);
   const outboxRef = useRef([]);
@@ -58,10 +59,20 @@ export function App() {
   }
   const enqueue = (ops) => saveOutbox(outboxRef.current.concat(ops));
 
-  /** Відправити чергу. Відправлене прибирається лише після успіху; додане тим часом лишається. */
+  /**
+   * Відправити чергу. Відправлене прибирається лише після успіху; додане тим часом піде наступним заходом.
+   * Помилку видно в бібліотеці й у вікні синхронізації — черга лишається до наступної спроби.
+   */
   async function flush(s = settings) {
-    if (!s.syncUrl || !s.syncKey || !outboxRef.current.length) return true;
-    if (pushing.current) return pushing.current;
+    if (!s.syncUrl || !s.syncKey) return true;
+    while (pushing.current) await pushing.current;
+    if (!outboxRef.current.length) return true;
+    const ok = await flushOnce(s);
+    if (ok && outboxRef.current.length) return flush(s);
+    return ok;
+  }
+
+  function flushOnce(s) {
     const sent = outboxRef.current;
     pushing.current = pushOutbox(s, sent)
       .then(async () => {
@@ -76,9 +87,10 @@ export function App() {
           await setMeta('rows', next);
         }
         await saveOutbox(outboxRef.current.filter((o) => !sent.includes(o)));
+        setPushError('');
         return true;
       })
-      .catch(() => false)
+      .catch((e) => { setPushError(e.message || 'Не вдалося записати в таблицю'); return false; })
       .finally(() => { pushing.current = null; });
     return pushing.current;
   }
@@ -92,7 +104,7 @@ export function App() {
       const lastSync = new Date().toISOString();
       await Promise.all([setMeta('rows', { ...data, demo: false }), setMeta('sync', { lastSync })]);
       setRows({ ...data, demo: false });
-      setSync({ lastSync, status: 'ok', error: '' });
+      setSync(data.stale ? { lastSync, status: 'error', error: STALE } : { lastSync, status: 'ok', error: '' });
       // Упевнені збіги з товарами Комори дописуємо в таблицю самі.
       const queued = new Set(outboxRef.current.filter((o) => o.kind === 'link').map((o) => o.data.name.toLowerCase()));
       const auto = planLinks(data.ingredients, data.products).auto.filter((l) => !queued.has(l.name.toLowerCase()));
@@ -256,6 +268,7 @@ export function App() {
       <Library
         cards={cards}
         sets={view?.sets || []}
+        unsent={connected && pushError ? { count: outbox.length, error: pushError } : null}
         maybeOut={maybeOut}
         linksAsk={connected ? linksAsk.filter((a) => a.candidates.length).length : 0}
         demo={!!rows?.demo}
@@ -301,6 +314,8 @@ export function App() {
           onDisconnect={disconnect}
           onLinks={rows && !rows.demo && (rows.products || []).length ? () => { setSyncOpen(false); setLinksOpen(true); } : null}
           linksLeft={linksAsk.length}
+          unsent={outbox.length}
+          pushError={pushError}
         />
       )}
     </>

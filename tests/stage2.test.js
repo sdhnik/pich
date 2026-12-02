@@ -262,3 +262,13 @@ describe('Apps Script: етап 2', () => {
     expect(res.events).toEqual([{ id: 'e1', date: '2026-12-01', productId: 'p1', type: 'bought', value: '1' }]);
   });
 });
+
+describe('Відправка в таблицю', () => {
+  it('старий скрипт (doPost без етапу 2) — помилка, а не тихий «успіх»', async () => {
+    const { pushOutbox, STALE } = await import('../src/sync.js');
+    globalThis.fetch = async () => ({ json: async () => ({ ok: true, eventsAdded: 0, productsUpserted: 0 }) });
+    await expect(pushOutbox({ syncUrl: 'https://x/exec', syncKey: 'k' }, [{ kind: 'set', data: { id: 's' } }])).rejects.toThrow(STALE);
+    globalThis.fetch = async () => ({ json: async () => ({ ok: true, cooklogAdded: 0, setsUpserted: 1, linksApplied: 0 }) });
+    await expect(pushOutbox({ syncUrl: 'https://x/exec', syncKey: 'k' }, [{ kind: 'set', data: { id: 's' } }])).resolves.toMatchObject({ setsUpserted: 1 });
+  });
+});
