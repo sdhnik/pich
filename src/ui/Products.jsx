@@ -1,10 +1,54 @@
 import { useState } from 'preact/hooks';
 import * as S from '../core/session.js';
-import { Dish, Item, Ico, ExitDialog } from './components.jsx';
+import { Dish, Item, Ico, ExitDialog, useLongPress } from './components.jsx';
 
 const PRODUCTS = ['продукт', 'продукти', 'продуктів'];
 
-export function Products({ s, onToggle, onTab, onNext, onExit }) {
+/** Підпис під кількістю: «Немає вдома» / «Уже на столі» / «За Коморою може не бути». */
+function status(s, di, x, maybeOut) {
+  if (S.isMissing(s, di, x.key)) return { cls: 'missing', text: 'Немає вдома' };
+  if (S.alreadyOut(s, di, x.key)) return { cls: 'shared', text: 'Уже на столі' };
+  if (!S.isChecked(s, di, x.key) && x.productId && maybeOut.has(x.productId)) return { cls: 'maybe', text: 'За Коморою може не бути' };
+  return null;
+}
+
+function ProductCard({ s, di, x, maybeOut, onToggle, onMissing }) {
+  const press = useLongPress(() => onMissing(di, x.key), () => onToggle(di, x.key));
+  const done = S.isChecked(s, di, x.key);
+  const miss = S.isMissing(s, di, x.key);
+  const st = status(s, di, x, maybeOut);
+  return (
+    <button class={`pcard ${done ? 'done' : ''} ${miss ? 'missing' : ''} ${st?.cls === 'maybe' ? 'maybe' : ''}`} aria-pressed={done} aria-label={`${x.name}, ${x.qty}${st ? `. ${st.text}` : ''}`} {...press}>
+      <span class="pcard-ico">
+        <Item icon={x.icon} size={76} img={56} class="square" />
+        {done && <i class="tick"><Ico name="check" size={15} color="#FFFFFF" width={3.2} /></i>}
+        {miss && <i class="tick warn"><Ico name="close" size={14} color="#FFFFFF" width={3.2} /></i>}
+      </span>
+      <span class="pcard-text">
+        <span class="pcard-name">{x.name}</span>
+        {(x.qty || x.sub) && (
+          <span class="pcard-qty">{x.qty}{x.sub && <small>{x.qty ? ' · ' : ''}{x.sub}</small>}</span>
+        )}
+        {st && <span class={`pcard-status ${st.cls}`}>{st.cls === 'maybe' && <Ico name="warn" size={15} color="#8A5A00" width={2.4} />}{st.text}</span>}
+      </span>
+    </button>
+  );
+}
+
+function SmallChip({ s, di, x, onToggle, onMissing }) {
+  const press = useLongPress(() => onMissing(di, x.key), () => onToggle(di, x.key));
+  const done = S.isChecked(s, di, x.key);
+  const miss = S.isMissing(s, di, x.key);
+  return (
+    <button class={`chip ${done ? 'done' : ''} ${miss ? 'missing' : ''}`} aria-pressed={done} aria-label={`${x.name}${miss ? ', немає вдома' : ''}`} {...press}>
+      {done && <Ico name="check" size={16} color="#3FA374" width={3.2} />}
+      {miss && <Ico name="close" size={16} color="#8A5A00" width={3.2} />}
+      {x.name} {x.qty && <b>{x.qty}</b>}
+    </button>
+  );
+}
+
+export function Products({ s, maybeOut, onToggle, onMissing, onTab, onNext, onExit }) {
   const [exit, setExit] = useState(false);
   const di = s.cur;
   const d = s.dishes[di];
@@ -54,42 +98,18 @@ export function Products({ s, onToggle, onTab, onNext, onExit }) {
 
       <div class="prod-scroll">
         <div class="prod-grid">
-          {big.map((x) => {
-            const done = S.isChecked(s, di, x.key);
-            return (
-              <button key={x.key} class={`pcard ${done ? 'done' : ''}`} aria-pressed={done} aria-label={`${x.name}, ${x.qty}`} onClick={() => onToggle(di, x.key)}>
-                <span class="pcard-ico">
-                  <Item icon={x.icon} size={76} img={56} class="square" />
-                  {done && <i class="tick"><Ico name="check" size={15} color="#FFFFFF" width={3.2} /></i>}
-                </span>
-                <span class="pcard-text">
-                  <span class="pcard-name">{x.name}</span>
-                  {(x.qty || x.sub) && (
-                    <span class="pcard-qty">{x.qty}{x.sub && <small>{x.qty ? ' · ' : ''}{x.sub}</small>}</span>
-                  )}
-                </span>
-              </button>
-            );
-          })}
+          {big.map((x) => <ProductCard key={x.key} s={s} di={di} x={x} maybeOut={maybeOut} onToggle={onToggle} onMissing={onMissing} />)}
         </div>
 
         {small.length > 0 && (
           <div class="small-row">
             <span class="small-label">Спеції й зелень</span>
-            {small.map((x) => {
-              const done = S.isChecked(s, di, x.key);
-              return (
-                <button key={x.key} class={`chip ${done ? 'done' : ''}`} aria-pressed={done} onClick={() => onToggle(di, x.key)}>
-                  {done && <Ico name="check" size={16} color="#3FA374" width={3.2} />}
-                  {x.name} {x.qty && <b>{x.qty}</b>}
-                </button>
-              );
-            })}
+            {small.map((x) => <SmallChip key={x.key} s={s} di={di} x={x} onToggle={onToggle} onMissing={onMissing} />)}
           </div>
         )}
       </div>
 
-      <p class="hint-line">Тап — продукт на столі. Відмічені тьмяніють, але лишаються на місці.</p>
+      <p class="hint-line">Тап — продукт на столі. Довгий тап — «Немає вдома».</p>
 
       {exit && (
         <ExitDialog

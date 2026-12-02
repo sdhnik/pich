@@ -1,6 +1,7 @@
 // Рядки таблиці → рецепти й страви для екранів. Чисті функції.
 
 import { matchIcon, hasIcon, FALLBACK_ICON } from './icons.js';
+import { NONE } from './link.js';
 
 export const CATEGORIES = [
   { id: 'breakfast', title: 'Сніданок' },
@@ -68,6 +69,9 @@ export function buildLibrary({ recipes = [], ingredients = [], steps = [], produ
 // Порожній етап у рядку = перший етап (зручно, коли етап один).
 const sameStage = (v, stage, stages) => str(v) === stage || (str(v) === '' && stage === stages[0]);
 
+/** productId рядка, якщо він веде на товар Комори ('none' і порожнє — ні). */
+const linkedId = (row) => { const id = str(row.productId); return id && id !== NONE ? id : ''; };
+
 function ingredientIcon(row, productById) {
   const p = productById.get(str(row.productId));
   if (p && hasIcon(p.icon)) return p.icon;
@@ -78,11 +82,14 @@ function ingredientIcon(row, productById) {
 export function buildDish(recipe, stage, ingRows, stepRows, productById = new Map()) {
   const ingredients = ingRows.map((row, i) => {
     const icon = ingredientIcon(row, productById);
-    const name = str(row.name) || productById.get(str(row.productId))?.name || 'Продукт';
+    const productId = linkedId(row);
+    const product = productById.get(productId);
+    const name = str(row.name) || product?.name || 'Продукт';
     const note = str(row.note);
     const optional = bool(row.optional);
     return {
-      key: String(i), productId: str(row.productId), name, qty: str(row.qty), icon,
+      key: String(i), productId, name, qty: str(row.qty), icon,
+      grams: num(row.grams), pantry: !!product && bool(product.pantry),
       sub: [optional ? 'за бажанням' : '', note].filter(Boolean).join(' · '),
       small: SMALL_ICONS.has(icon) || (SMALL_WORDS.test(name) && !/г$/.test(str(row.qty))),
     };

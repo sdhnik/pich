@@ -61,6 +61,7 @@ img { display: block; object-fit: contain; }
 .btn.small { height: 46px; padding: 0 16px; font-size: 16px; }
 .btn.mid { height: 52px; padding: 0 18px; border-radius: 14px; }
 .btn.wide { width: 100%; height: 64px; font-size: 20px; border-radius: 18px; }
+.btn.wide-soft { width: 100%; }
 .btn:disabled { opacity: .5; cursor: default; }
 .icon-btn { flex-shrink: 0; width: 52px; height: 52px; border-radius: 16px; background: var(--card); box-shadow: var(--shadow-btn); display: grid; place-items: center; }
 .icon-btn.soft { background: var(--soft); box-shadow: none; width: 48px; height: 48px; border-radius: 14px; }
@@ -126,12 +127,26 @@ img { display: block; object-fit: contain; }
 .rcard.on { border-color: var(--accent); }
 .usual { font-size: 14px; font-weight: 700; color: var(--accent-ink); }
 .rcard-name { font-size: 17px; font-weight: 700; line-height: 1.25; }
+.maybe-out { font-size: 14px; font-weight: 700; line-height: 1.25; color: var(--warn-ink); text-align: center; }
+.maybe-out svg { vertical-align: -2px; margin-right: 4px; }
+.set-icons { display: flex; justify-content: center; }
+.set-icons > * + * { margin-left: -14px; box-shadow: 0 0 0 3px #fff; }
+.set-icons.left { justify-content: flex-start; }
+.field .day-chips { display: flex; gap: 8px; margin-top: 8px; }
+.day-chip { display: grid; place-items: center; width: 56px; height: 52px; border-radius: 14px; background: var(--soft); color: var(--ink); font-size: 17px; font-weight: 700; }
+.day-chip.on { background: var(--accent); color: #fff; font-weight: 800; }
+.links-list { display: flex; flex-direction: column; gap: 10px; }
+.link-row { display: flex; align-items: center; gap: 14px; }
+.link-row > b { flex: 1; min-width: 0; font-size: 18px; font-weight: 700; }
+.link-row select { width: 300px; height: 52px; padding: 0 12px; border-radius: 14px; border: 2px solid #E3E6E1; background: #fff; font: inherit; font-size: 17px; }
+.finish-log { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 700; color: var(--stock-ink); }
+.finish-log.pending { color: var(--muted); }
 .rcard-num { position: absolute; top: 10px; left: 10px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 16px; font-weight: 800; display: grid; place-items: center; }
 .selbar { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 16px; background: #fff; border-radius: 999px; box-shadow: 0 10px 32px rgba(20, 40, 30, .14); white-space: nowrap; animation: rise .2s ease; }
 .selbar-icons { display: flex; gap: 10px; }
 .selbar-ico { position: relative; }
 .selbar-ico i { position: absolute; top: -4px; right: -4px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; border: 2px solid #fff; font-size: 12px; font-weight: 800; font-style: normal; display: grid; place-items: center; }
-.selbar-count { font-size: 17px; font-weight: 700; color: var(--ink-2); }
+.selbar-count { font-size: 17px; font-weight: 700; color: var(--ink-2); max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
 .pill-btn { border-radius: 999px; height: 56px; padding: 0 30px; font-size: 19px; }
 @keyframes rise { from { transform: translate(-50%, 12px); opacity: 0; } }
 
@@ -173,6 +188,16 @@ img { display: block; object-fit: contain; }
 .chip b { font-weight: 800; }
 .chip.done { opacity: .45; }
 .hint-line { flex-shrink: 0; font-size: 16px; font-weight: 600; color: var(--muted); }
+/* Етап 2: «Немає вдома», запаси, позначки Комори */
+.pcard, .chip, .rcard.set { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pcard.missing { background: var(--warn-bg); border-color: var(--warn-line); }
+.pcard.missing .pcard-qty { text-decoration: line-through; text-decoration-thickness: 2px; color: var(--warn-ink); }
+.pcard.maybe { border-color: var(--warn-line); }
+.tick.warn { background: var(--warn-line); }
+.pcard-status { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 700; line-height: 1.2; }
+.pcard-status.missing, .pcard-status.maybe { color: var(--warn-ink); }
+.pcard-status.shared { color: var(--stock-ink); }
+.chip.missing { background: var(--warn-bg); color: var(--warn-ink); box-shadow: inset 0 0 0 2px var(--warn-line); }
 
 /* ---------- Готування ---------- */
 .cooking { padding: 20px 32px; }
@@ -308,6 +333,7 @@ img { display: block; object-fit: contain; }
   .pcard-name, .pcard-qty small { font-size: 15px; }
   .chip { height: 42px; font-size: 16px; padding: 0 14px; }
   .hint-line { display: none; }
+  .pcard-status { font-size: 14px; }
   .lib-scroll { padding: 20px 28px 120px; gap: 20px; }
   .rcard { min-height: 120px; padding: 14px 10px 12px; }
   .finish-card { padding: 28px 36px; gap: 18px; }

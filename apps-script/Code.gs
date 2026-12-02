@@ -13,12 +13,15 @@
  */
 
 const SHEETS = {
-  products: ['id', 'name', 'icon', 'packType', 'packSize', 'unit', 'daysPerPack', 'perWeek', 'storage', 'shelfLifeDays', 'archived', 'deleted', 'updatedAt'],
+  products: ['id', 'name', 'icon', 'packType', 'packSize', 'unit', 'daysPerPack', 'perWeek', 'storage', 'shelfLifeDays', 'archived', 'deleted', 'updatedAt', 'pantry'],
   events: ['id', 'date', 'productId', 'type', 'value', 'createdAt', 'seq'],
   // Книга рецептів (заповнюєте ви; застосунок лише читає)
   recipes: ['id', 'name', 'category', 'icon', 'stages', 'days', 'active', 'updatedAt'],
   ingredients: ['recipeId', 'stage', 'order', 'productId', 'name', 'qty', 'note', 'grams', 'optional'],
   steps: ['recipeId', 'stage', 'order', 'text', 'tip', 'group', 'timerSec', 'timerLabel', 'kind', 'items'],
+  // Пише Книга рецептів
+  sets: ['id', 'name', 'items', 'days', 'createdAt', 'updatedAt', 'deletedAt'],
+  cooklog: ['id', 'at', 'recipeId', 'setId', 'missing', 'used'],
 };
 
 /** Аркуші Комори, які стирає clearData (рецепти не чіпаємо). */
@@ -119,14 +122,93 @@ function recipesPayload() {
   const pr = ss.getSheetByName('products');
   const products = pr ? readRows(pr, SHEETS.products, 2)
     .filter(function (p) { return p.id && String(p.deleted).toLowerCase() !== 'true'; })
-    .map(function (p) { return { id: p.id, name: p.name, icon: p.icon }; }) : [];
+    .map(function (p) {
+      return { id: p.id, name: p.name, icon: p.icon, packType: p.packType, packSize: p.packSize, unit: p.unit,
+        daysPerPack: p.daysPerPack, perWeek: p.perWeek, archived: p.archived, pantry: p.pantry };
+    }) : [];
+  // Журнал Комори — щоб Книга рецептів сама порахувала, чого вдома може не бути.
+  const ev = ss.getSheetByName('events');
+  const events = ev ? readRows(ev, ['id', 'date', 'productId', 'type', 'value'], 2).filter(function (e) { return e.id; }) : [];
   return {
     ok: true,
     recipes: readByHeader(ss.getSheetByName('recipes')),
     ingredients: readByHeader(ss.getSheetByName('ingredients')),
     steps: readByHeader(ss.getSheetByName('steps')),
+    sets: readByHeader(ss.getSheetByName('sets')).filter(function (x) { return x.id && !x.deletedAt; }),
     products: products,
+    events: events,
   };
+}
+
+/** Дописує рядки за заголовками аркуша; рядки з id, що вже є, пропускаються. */
+function appendNew(sheet, rows) {
+  const cols = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0].map(function (h) { return String(h).trim(); });
+  const have = {};
+  readByHeader(sheet).forEach(function (r) { have[r.id] = true; });
+  const values = rows.filter(function (r) { return r && r.id && !have[r.id] && (have[r.id] = true); })
+    .map(function (r) { return cols.map(function (c) { return safeText(r[c]); }); });
+  if (values.length) sheet.getRange(sheet.getLastRow() + 1, 1, values.length, cols.length).setNumberFormat('@').setValues(values);
+  return values.length;
+}
+
+/** Створює або оновлює рядки за id (новіший updatedAt перемагає). */
+function upsertById(sheet, rows) {
+  const cols = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0].map(function (h) { return String(h).trim(); });
+  const idCol = cols.indexOf('id');
+  const upd = cols.indexOf('updatedAt');
+  const index = {};
+  if (sheet.getLastRow() > 1) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, cols.length).getDisplayValues().forEach(function (r, i) {
+      index[r[idCol]] = { row: i + 2, updatedAt: upd >= 0 ? String(r[upd]) : '' };
+    });
+  }
+  let n = 0;
+  rows.forEach(function (x) {
+    if (!x || !x.id) return;
+    const values = [cols.map(function (c) { return safeText(x[c]); })];
+    const hit = index[x.id];
+    if (hit && hit.updatedAt > String(x.updatedAt || '')) return;
+    const row = hit ? hit.row : sheet.getLastRow() + 1;
+    sheet.getRange(row, 1, 1, cols.length).setNumberFormat('@').setValues(values);
+    index[x.id] = { row: row, updatedAt: String(x.updatedAt || '') };
+    n++;
+  });
+  return n;
+}
+
+/** Зв'язки продуктів рецептів з Коморою: { name, productId } → productId в усіх рядках ingredients з цією назвою. */
+function applyLinks(sheet, links) {
+  if (!sheet || sheet.getLastRow() < 2 || !links.length) return 0;
+  const cols = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0].map(function (h) { return String(h).trim(); });
+  const nameCol = cols.indexOf('name');
+  const pidCol = cols.indexOf('productId');
+  if (nameCol < 0 || pidCol < 0) return 0;
+  const by = {};
+  links.forEach(function (l) { if (l && l.name) by[String(l.name).trim().toLowerCase()] = String(l.productId || ''); });
+  const range = sheet.getRange(2, 1, sheet.getLastRow() - 1, cols.length);
+  const names = range.getDisplayValues();
+  let n = 0;
+  names.forEach(function (r, i) {
+    const pid = by[String(r[nameCol]).trim().toLowerCase()];
+    if (pid === undefined || String(r[pidCol]) === pid) return;
+    sheet.getRange(i + 2, pidCol + 1).setNumberFormat('@').setValue(pid);
+    n++;
+  });
+  return n;
+}
+
+/** POST від Книги рецептів: { key, recipesApp: true, cooklog, sets, links }. */
+function recipesPost(body) {
+  const ss = SpreadsheetApp.getActive();
+  const log = ss.getSheetByName('cooklog');
+  const sets = ss.getSheetByName('sets');
+  if (!log || !sets) return json({ ok: false, error: 'setup' });
+  return json({
+    ok: true,
+    cooklogAdded: appendNew(log, body.cooklog || []),
+    setsUpserted: upsertById(sets, body.sets || []),
+    linksApplied: applyLinks(ss.getSheetByName('ingredients'), body.links || []),
+  });
 }
 
 function json(obj) {
@@ -149,7 +231,7 @@ function readRows(sheet, cols, fromRow) {
   });
 }
 
-/** GET: action=ping | action=recipes | action=pull&eventsFrom=N&productsSince=ISO */
+/** GET: action=ping | action=recipes | action=pull&eventsFrom=N&productsSince=ISO&cooklogFrom=N */
 function doGet(e) {
   const p = e.parameter || {};
   if (!keyOk(p.key)) return json({ ok: false, error: 'key' });
@@ -168,7 +250,13 @@ function doGet(e) {
   const since = String(p.productsSince || '');
   const events = readRows(ev, SHEETS.events, from);
   const products = readRows(pr, SHEETS.products, 2).filter(function (r) { return r.id && String(r.updatedAt) > since; });
-  return json({ ok: true, events: events, eventsTotal: Math.max(0, ev.getLastRow() - 1), products: products });
+  // Журнал готування Книги рецептів — Комора уточнює з нього швидкість споживання.
+  const log = ss.getSheetByName('cooklog');
+  const cooklog = log ? readByHeader(log).slice(Math.max(0, Number(p.cooklogFrom || 0))) : [];
+  return json({
+    ok: true, events: events, eventsTotal: Math.max(0, ev.getLastRow() - 1), products: products,
+    cooklog: cooklog, cooklogTotal: log ? Math.max(0, log.getLastRow() - 1) : 0,
+  });
 }
 
 /** POST (text/plain): { key, events: [...], products: [...] } */
@@ -180,6 +268,7 @@ function doPost(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    if (body.recipesApp) return recipesPost(body);
     const ss = SpreadsheetApp.getActive();
     const ev = ss.getSheetByName('events');
     const pr = ss.getSheetByName('products');

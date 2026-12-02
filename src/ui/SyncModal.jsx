@@ -12,7 +12,7 @@ const fmtTime = (iso) => {
   return today ? `сьогодні, ${hm}` : `${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}, ${hm}`;
 };
 
-export function SyncModal({ settings, sync, onClose, onSave, onSyncNow, onDisconnect }) {
+export function SyncModal({ settings, sync, onClose, onSave, onSyncNow, onDisconnect, onLinks, linksLeft = 0 }) {
   const [url, setUrl] = useState(settings.syncUrl);
   const [key, setKey] = useState(settings.syncKey);
   const [check, setCheck] = useState({ state: 'idle', msg: '' });
@@ -72,6 +72,11 @@ export function SyncModal({ settings, sync, onClose, onSave, onSyncNow, onDiscon
           {sync.status === 'busy' ? 'Синхронізую…' : changed || !connected ? 'Підключити таблицю' : 'Синхронізувати зараз'}
         </button>
         <p class="muted center">Автоматично — щоразу при відкритті й після завершення готування.</p>
+        {onLinks && (
+          <button class="btn soft wide-soft" onClick={onLinks}>
+            <Ico name="link" size={20} color="#3C423E" /> Продукти й Комора{linksLeft ? ` · ще ${linksLeft} без зв'язку` : ' · усе зв\'язано'}
+          </button>
+        )}
         <div class="dialog-row between">
           <span>
             <button class="link" onClick={testBeep}>Перевірити звук таймера</button>

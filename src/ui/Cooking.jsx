@@ -14,7 +14,7 @@ export function Cooking({ s, now, ring, on }) {
   const ns = S.nextState(s, now);
   const hintTo = S.waitHint(s, now);
   const timers = S.barTimers(s, now);
-  const flex = n === 1 ? [1, 0] : n === 2 ? [65, 35] : [62, 38];
+  const flex = n === 1 ? [1, 0] : [65, 35]; // щонайбільше дві страви
 
   return (
     <div class="screen cooking">

@@ -1,7 +1,7 @@
 import * as S from '../core/session.js';
 import { Dish, Ico } from './components.jsx';
 
-export function Finish({ s, onDone }) {
+export function Finish({ s, log, onDone }) {
   const prep = S.finishKind(s) === 'prep';
   const sub = prep
     ? 'Можна розкладати по контейнерах'
@@ -23,6 +23,8 @@ export function Finish({ s, onDone }) {
             </li>
           ))}
         </ul>
+        {log === 'sent' && <p class="finish-log"><Ico name="check" size={20} color="#2E7D57" width={3} />Записано в журнал</p>}
+        {log === 'pending' && <p class="finish-log pending">Запишеться в журнал, щойно буде зв'язок з таблицею</p>}
         <button class="btn accent wide" onClick={onDone}>До бібліотеки <Ico name="arrow" size={24} color="#FFFFFF" width={2.6} /></button>
       </main>
     </div>

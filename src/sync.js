@@ -1,4 +1,5 @@
-// Читання рецептів з таблиці через спільний з Коморою Apps Script (apps-script/Code.gs).
+// Обмін з таблицею через спільний з Коморою Apps Script (apps-script/Code.gs):
+// читання рецептів, наборів і журналу Комори; запис журналу готування, наборів і зв'язків продуктів.
 
 class SyncError extends Error {}
 
@@ -8,10 +9,10 @@ const MESSAGES = {
   json: 'Таблиця не зрозуміла запит',
 };
 
-async function request(url) {
+async function request(url, options) {
   let res;
   try {
-    res = await fetch(url, { redirect: 'follow' });
+    res = await fetch(url, { redirect: 'follow', ...options });
   } catch {
     throw new SyncError('Немає зв’язку з таблицею');
   }
@@ -40,6 +41,22 @@ export async function pullRecipes({ syncUrl, syncKey }) {
     recipes: body.recipes || [],
     ingredients: body.ingredients || [],
     steps: body.steps || [],
+    sets: body.sets || [],
     products: body.products || [],
+    events: body.events || [],
   };
+}
+
+/**
+ * Черга змін → таблиця одним запитом. outbox: [{ kind: 'cooklog' | 'set' | 'link', data }].
+ * Кидає помилку, якщо не вдалося, — тоді черга лишається як є.
+ */
+export async function pushOutbox({ syncUrl, syncKey }, outbox) {
+  if (!outbox.length) return;
+  const pick = (kind) => outbox.filter((o) => o.kind === kind).map((o) => o.data);
+  await request(syncUrl.trim(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ key: syncKey.trim(), recipesApp: true, cooklog: pick('cooklog'), sets: pick('set'), links: pick('link') }),
+  });
 }

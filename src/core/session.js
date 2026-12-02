@@ -3,6 +3,7 @@
 
 import { isPrepStage } from './recipes.js';
 
+export const MAX_DISHES = 2; // готуємо щонайбільше дві страви за раз
 export const MIN_SWITCH_SEC = 60; // чекати лишилось від хвилини — є сенс перейти до іншої страви
 const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 const set = (arr, i, v) => { const a = arr.slice(); a[i] = v; return a; };
@@ -16,11 +17,11 @@ export function sessionTitle(dishes, date = new Date()) {
   return `${wd[0].toUpperCase()}${wd.slice(1)} · ${part}`;
 }
 
-export function newSession(dishes, now = Date.now()) {
+export function newSession(dishes, now = Date.now(), setId = '') {
   const n = dishes.length;
   return {
-    id: uid(), startedAt: now, title: sessionTitle(dishes, new Date(now)),
-    dishes, phase: 'products', cur: 0, checked: {},
+    id: uid(), startedAt: now, title: sessionTitle(dishes, new Date(now)), setId,
+    dishes, phase: 'products', cur: 0, checked: {}, missing: {},
     active: 0, step: Array(n).fill(0), resume: Array(n).fill(0), done: Array(n).fill(false),
     timers: [],
   };
@@ -30,12 +31,54 @@ export function newSession(dishes, now = Date.now()) {
 
 export const productKey = (di, key) => `${di}:${key}`;
 export const isChecked = (s, di, key) => !!s.checked[productKey(di, key)];
-export const leftCount = (s, di) => s.dishes[di].ingredients.filter((x) => !isChecked(s, di, x.key)).length;
+export const isMissing = (s, di, key) => !!s.missing?.[productKey(di, key)];
+/** Продукт оброблено: на столі або позначено «Немає вдома». */
+const handled = (s, di, key) => isChecked(s, di, key) || isMissing(s, di, key);
+export const leftCount = (s, di) => s.dishes[di].ingredients.filter((x) => !handled(s, di, x.key)).length;
 export const isLocked = (s, di) => s.dishes.slice(0, di).some((_, j) => leftCount(s, j) > 0);
 
+/** Той самий товар Комори в усіх стравах сесії: [[di, key], …]. Без productId — лише сам продукт. */
+function sameProduct(s, di, key) {
+  const x = s.dishes[di].ingredients.find((i) => i.key === key);
+  if (!x?.productId) return [[di, key]];
+  const out = [];
+  s.dishes.forEach((d, j) => d.ingredients.forEach((i) => { if (i.productId === x.productId) out.push([j, i.key]); }));
+  return out;
+}
+
+/** Тап: продукт на столі (або знову ні). Запас (pantry) відмічається одразу в усіх стравах — дістаєш один раз. */
 export function toggleProduct(s, di, key) {
   const k = productKey(di, key);
-  return { ...s, checked: { ...s.checked, [k]: !s.checked[k] } };
+  const x = s.dishes[di].ingredients.find((i) => i.key === key);
+  const missing = { ...(s.missing || {}) };
+  if (missing[k]) { // тап по «Немає вдома» знімає позначку
+    for (const [j, kk] of sameProduct(s, di, key)) delete missing[productKey(j, kk)];
+    return { ...s, missing };
+  }
+  const on = !s.checked[k];
+  const targets = x?.pantry ? sameProduct(s, di, key) : [[di, key]];
+  const checked = { ...s.checked };
+  for (const [j, kk] of targets) checked[productKey(j, kk)] = on;
+  return { ...s, checked };
+}
+
+/** Довгий тап: «Немає вдома» (або зняти). Стосується цього товару в усіх стравах сесії. */
+export function toggleMissing(s, di, key) {
+  const on = !isMissing(s, di, key);
+  const missing = { ...(s.missing || {}) };
+  const checked = { ...s.checked };
+  for (const [j, kk] of sameProduct(s, di, key)) {
+    const k = productKey(j, kk);
+    if (on) { missing[k] = true; delete checked[k]; } else delete missing[k];
+  }
+  return { ...s, missing, checked };
+}
+
+/** Запас, відмічений у попередній страві: показуємо «Уже на столі». */
+export function alreadyOut(s, di, key) {
+  const x = s.dishes[di].ingredients.find((i) => i.key === key);
+  if (!x?.pantry || !isChecked(s, di, key)) return false;
+  return s.dishes.slice(0, di).some((d) => d.ingredients.some((i) => i.productId === x.productId));
 }
 
 export function goProducts(s, di) {
@@ -173,6 +216,30 @@ export function waitHint(s, now = Date.now()) {
     if (canAct(s, j, now)) return j;
   }
   return null;
+}
+
+/* ---------- Журнал ---------- */
+
+/**
+ * Записи cooklog для таблиці: по одному на страву.
+ * missing — товари Комори, яких не було вдома; used — скільки грамів пішло (productId=грами; …).
+ */
+export function cooklogEntries(s, now = Date.now()) {
+  const at = new Date(s.finishedAt ?? now).toISOString();
+  return s.dishes.map((d, di) => {
+    const missing = new Set();
+    const used = new Map();
+    for (const x of d.ingredients) {
+      if (!x.productId) continue;
+      if (isMissing(s, di, x.key)) { missing.add(x.productId); continue; }
+      if (x.grams > 0 && isChecked(s, di, x.key)) used.set(x.productId, (used.get(x.productId) || 0) + x.grams);
+    }
+    return {
+      id: `${s.id}-${di}`, at, recipeId: d.recipeId, setId: s.setId || '',
+      missing: [...missing].join(','),
+      used: [...used].map(([id, g]) => `${id}=${Math.round(g)}`).join(';'),
+    };
+  });
 }
 
 /** Фініш: заготовка, якщо хоч одна страва — не останній етап рецепта. */

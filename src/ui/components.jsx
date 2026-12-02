@@ -1,4 +1,33 @@
+import { useRef } from 'preact/hooks';
 import { dishIconUrl, itemIconUrl } from '../core/recipes.js';
+
+/**
+ * Тап і довгий тап (~0,55 с) на одній кнопці. Після довгого тапу звичайний click ігнорується.
+ * Повертає пропси для <button>.
+ */
+export function useLongPress(onLong, onTap, ms = 550) {
+  const t = useRef(null);
+  const fired = useRef(false);
+  const start = useRef(null);
+  const cancel = () => { clearTimeout(t.current); t.current = null; };
+  return {
+    onPointerDown: (e) => {
+      fired.current = false;
+      start.current = [e.clientX, e.clientY];
+      cancel();
+      t.current = setTimeout(() => { fired.current = true; t.current = null; navigator.vibrate?.(30); onLong(); }, ms);
+    },
+    onPointerMove: (e) => {
+      // прокрутка пальцем — не довгий тап
+      if (t.current && start.current && Math.hypot(e.clientX - start.current[0], e.clientY - start.current[1]) > 12) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerLeave: cancel,
+    onPointerCancel: cancel,
+    onContextMenu: (e) => e.preventDefault(),
+    onClick: () => { if (fired.current) { fired.current = false; return; } onTap(); },
+  };
+}
 
 const P = {
   close: <path d="M6 6l12 12M18 6L6 18" />,
@@ -13,6 +42,9 @@ const P = {
   cloudOk: <><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z" /><path d="M9.5 13.6l2 2 3.8-3.9" /></>,
   cloudErr: <><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z" /><path d="M12 10.5v3.5M12 16.4v.1" /></>,
   refresh: <path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9M18 3v4h-4M6 21v-4h4" />,
+  bookmark: <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z" />,
+  warn: <><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17v.1" /></>,
+  link: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
 };
 
 export function Ico({ name, size = 22, color = 'currentColor', width = 2.4 }) {

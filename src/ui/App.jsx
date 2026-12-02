@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getMeta, setMeta, delMeta } from '../db.js';
-import { pullRecipes } from '../sync.js';
+import { pullRecipes, pushOutbox } from '../sync.js';
 import { buildLibrary } from '../core/recipes.js';
+import { planLinks, applyLinks } from '../core/link.js';
+import { outOfStock, todayISO } from '../core/stock.js';
+import { mergeSets, makeSet, editSet, removeSet } from '../core/sets.js';
 import { seedRows } from '../core/seed.js';
 import * as S from '../core/session.js';
 import { startAlarm, stopAlarm } from '../alarm.js';
@@ -11,6 +14,7 @@ import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
 import { Finish } from './Finish.jsx';
 import { SyncModal } from './SyncModal.jsx';
+import { LinksModal } from './LinksModal.jsx';
 import { AlarmBanner } from './components.jsx';
 
 export function App() {
@@ -21,14 +25,21 @@ export function App() {
   const [session, setSessionState] = useState(null);
   const [screen, setScreen] = useState('library');
   const [syncOpen, setSyncOpen] = useState(false);
+  const [linksOpen, setLinksOpen] = useState(false);
+  const [outbox, setOutboxState] = useState([]); // зміни, що ще не дійшли до таблиці
   const [now, setNow] = useState(Date.now());
   const sessionRef = useRef(null);
+  const outboxRef = useRef([]);
+  const rowsRef = useRef(null);
+  rowsRef.current = rows;
+  const pushing = useRef(null);
 
   // Завантаження з IndexedDB, потім синхронізація при відкритті.
   useEffect(() => {
     (async () => {
-      const [r, st, sy, se] = await Promise.all([getMeta('rows'), getMeta('settings'), getMeta('sync'), getMeta('session')]);
+      const [r, st, sy, se, ob] = await Promise.all([getMeta('rows'), getMeta('settings'), getMeta('sync'), getMeta('session'), getMeta('outbox')]);
       if (r) setRows(r);
+      if (ob?.length) { outboxRef.current = ob; setOutboxState(ob); }
       const s = { syncUrl: '', syncKey: '', ...st };
       setSettings(s);
       if (sy) setSync((x) => ({ ...x, lastSync: sy.lastSync }));
@@ -38,15 +49,54 @@ export function App() {
     })();
   }, []);
 
+  /* ---------- Черга змін для таблиці ---------- */
+
+  function saveOutbox(list) {
+    outboxRef.current = list;
+    setOutboxState(list);
+    return setMeta('outbox', list);
+  }
+  const enqueue = (ops) => saveOutbox(outboxRef.current.concat(ops));
+
+  /** Відправити чергу. Відправлене прибирається лише після успіху; додане тим часом лишається. */
+  async function flush(s = settings) {
+    if (!s.syncUrl || !s.syncKey || !outboxRef.current.length) return true;
+    if (pushing.current) return pushing.current;
+    const sent = outboxRef.current;
+    pushing.current = pushOutbox(s, sent)
+      .then(async () => {
+        // Відправлене вже в таблиці: кладемо його в локальну копію, щоб не зникло до наступного читання.
+        const links = sent.filter((o) => o.kind === 'link').map((o) => o.data);
+        const sets = sent.filter((o) => o.kind === 'set').map((o) => o.data);
+        if (rowsRef.current && (links.length || sets.length)) {
+          const r = rowsRef.current;
+          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets) };
+          rowsRef.current = next;
+          setRows(next);
+          await setMeta('rows', next);
+        }
+        await saveOutbox(outboxRef.current.filter((o) => !sent.includes(o)));
+        return true;
+      })
+      .catch(() => false)
+      .finally(() => { pushing.current = null; });
+    return pushing.current;
+  }
+
   async function runSync(s = settings) {
     if (!s.syncUrl || !s.syncKey) return false;
     setSync((x) => ({ ...x, status: 'busy', error: '' }));
     try {
+      await flush(s);
       const data = await pullRecipes(s);
       const lastSync = new Date().toISOString();
       await Promise.all([setMeta('rows', { ...data, demo: false }), setMeta('sync', { lastSync })]);
       setRows({ ...data, demo: false });
       setSync({ lastSync, status: 'ok', error: '' });
+      // Упевнені збіги з товарами Комори дописуємо в таблицю самі.
+      const queued = new Set(outboxRef.current.filter((o) => o.kind === 'link').map((o) => o.data.name.toLowerCase()));
+      const auto = planLinks(data.ingredients, data.products).auto.filter((l) => !queued.has(l.name.toLowerCase()));
+      if (auto.length) { await enqueue(auto.map((data) => ({ kind: 'link', data }))); flush(s); }
       return true;
     } catch (e) {
       setSync((x) => ({ ...x, status: 'error', error: e.message || 'Помилка синхронізації' }));
@@ -65,7 +115,7 @@ export function App() {
     setSettings(s);
     setRows(null);
     setSync({ lastSync: null, status: 'idle', error: '' });
-    await Promise.all([setMeta('settings', s), delMeta('rows'), delMeta('sync')]);
+    await Promise.all([setMeta('settings', s), delMeta('rows'), delMeta('sync'), saveOutbox([])]);
   }
 
   async function useDemo() {
@@ -83,7 +133,26 @@ export function App() {
   }
   const act = (fn, ...args) => setSession((s) => fn(s, ...args));
 
-  const cards = useMemo(() => (rows ? buildLibrary(rows) : []), [rows]);
+  // Рядки таблиці + ще не відправлені зміни: зв'язки продуктів і набори видно одразу.
+  const pending = (kind) => outbox.filter((o) => o.kind === kind).map((o) => o.data);
+  const view = useMemo(() => {
+    if (!rows) return null;
+    const links = pending('link');
+    const ingredients = applyLinks(rows.ingredients || [], links.concat(planLinks(applyLinks(rows.ingredients || [], links), rows.products || []).auto));
+    return { ...rows, ingredients, sets: mergeSets(rows.sets || [], pending('set')) };
+  }, [rows, outbox]);
+  const cards = useMemo(() => (view ? buildLibrary(view) : []), [view]);
+  const today = todayISO(new Date(now));
+  const maybeOut = useMemo(() => (rows && !rows.demo ? outOfStock(rows.products, rows.events, today) : new Set()), [rows, today]);
+  const linksAsk = useMemo(() => (view && !rows.demo && (rows.products || []).length ? planLinks(view.ingredients, rows.products).ask : []), [view]);
+
+  // Набори
+  const saveSet = (draft) => enqueue([{ kind: 'set', data: makeSet(draft) }]).then(() => flush());
+  const changeSet = (set, patch) => enqueue([{ kind: 'set', data: editSet(set, patch) }]).then(() => flush());
+  const dropSet = (set) => enqueue([{ kind: 'set', data: removeSet(set) }]).then(() => flush());
+
+  // Зв'язки продуктів, вибрані вручну
+  const saveLinks = (links) => enqueue(links.map((data) => ({ kind: 'link', data }))).then(() => flush());
 
   // Годинник: щосекунди, поки є сесія.
   useEffect(() => {
@@ -100,8 +169,8 @@ export function App() {
   const ring = session && session.phase !== 'finish' ? S.ringing(session, now) : null;
   useEffect(() => { if (ring) startAlarm(); else stopAlarm(); }, [ring?.id]);
 
-  function startCooking(dishes) {
-    setSession(S.newSession(dishes, Date.now()));
+  function startCooking(dishes, setId = '') {
+    setSession(S.newSession(dishes.slice(0, S.MAX_DISHES), Date.now(), setId));
     setScreen('products');
   }
 
@@ -111,8 +180,16 @@ export function App() {
     setScreen(s.phase === 'products' ? 'products' : s.phase === 'finish' ? 'finish' : 'cooking');
   }
 
+  const connected = !!(settings.syncUrl && settings.syncKey);
+  const logging = connected && !rows?.demo;
+
   function cookNext() {
-    const s = S.next(sessionRef.current, Date.now());
+    let s = S.next(sessionRef.current, Date.now());
+    if (s.phase === 'finish' && !s.logged && logging) {
+      // Журнал готування: у чергу одразу, у таблицю — щойно буде зв'язок.
+      s = { ...s, logged: S.cooklogEntries(s).map((e) => e.id) };
+      enqueue(S.cooklogEntries(s).map((data) => ({ kind: 'cooklog', data }))).then(() => flush());
+    }
     setSession(s);
     if (s.phase === 'finish') setScreen('finish');
   }
@@ -141,7 +218,9 @@ export function App() {
     body = (
       <Products
         s={session}
+        maybeOut={maybeOut}
         onToggle={(di, key) => act(S.toggleProduct, di, key)}
+        onMissing={(di, key) => act(S.toggleMissing, di, key)}
         onTab={(di) => act(S.goProducts, di)}
         onNext={productsNext}
         onExit={() => setScreen('library')}
@@ -169,13 +248,18 @@ export function App() {
       />
     );
   } else if (screen === 'finish' && session?.phase === 'finish') {
-    body = <Finish s={session} onDone={finishDone} />;
+    const logged = session.logged || [];
+    const log = !logged.length ? null : outbox.some((o) => o.kind === 'cooklog' && logged.includes(o.data.id)) ? 'pending' : 'sent';
+    body = <Finish s={session} log={log} onDone={finishDone} />;
   } else {
     body = (
       <Library
         cards={cards}
+        sets={view?.sets || []}
+        maybeOut={maybeOut}
+        linksAsk={connected ? linksAsk.filter((a) => a.candidates.length).length : 0}
         demo={!!rows?.demo}
-        connected={!!(settings.syncUrl && settings.syncKey)}
+        connected={connected}
         sync={sync}
         session={session}
         now={now}
@@ -183,7 +267,11 @@ export function App() {
         onContinue={openSession}
         onDiscard={() => setSession(null)}
         onSync={() => setSyncOpen(true)}
+        onLinks={() => setLinksOpen(true)}
         onDemo={useDemo}
+        onSaveSet={saveSet}
+        onEditSet={changeSet}
+        onDeleteSet={dropSet}
       />
     );
   }
@@ -200,6 +288,9 @@ export function App() {
           onMute={() => act(S.ackTimer, ring.id)}
         />
       )}
+      {linksOpen && (
+        <LinksModal ask={linksAsk} products={rows?.products || []} onSave={saveLinks} onClose={() => setLinksOpen(false)} />
+      )}
       {syncOpen && (
         <SyncModal
           settings={settings}
@@ -208,6 +299,8 @@ export function App() {
           onSave={saveSettings}
           onSyncNow={() => runSync()}
           onDisconnect={disconnect}
+          onLinks={rows && !rows.demo && (rows.products || []).length ? () => { setSyncOpen(false); setLinksOpen(true); } : null}
+          linksLeft={linksAsk.length}
         />
       )}
     </>
