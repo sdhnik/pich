@@ -21,7 +21,7 @@ function MigrateButton({ onMigrate }) {
     }
   };
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
+    <div class="migrate">
       <button class="btn accent" disabled={state.busy} onClick={go}>{state.busy ? 'Переношу…' : 'Перенести зі старої таблиці'}</button>
       {state.msg && <p class={`muted ${state.err ? 'err-text' : ''}`}>{state.msg}</p>}
     </div>

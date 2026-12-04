@@ -364,3 +364,6 @@ img { display: block; object-fit: contain; }
 .md-list li span:not(.pill) { grid-column: 1; font-size: 14px; color: var(--muted); font-weight: 600; }
 .md-list li .pill { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 .md-list .pill { background: #fff; }
+/* Кнопка перенесення в порожній бібліотеці — як інші кнопки в .dialog-row */
+.migrate { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.migrate .btn { flex: none; width: 100%; height: 60px; font-size: 18px; }
