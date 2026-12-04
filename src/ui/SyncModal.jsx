@@ -26,7 +26,7 @@ export function SyncModal({ account, sync, onClose, onSignIn, onSyncNow, onSignO
         </div>
         <dl class="facts">
           <dt>Google</dt><dd>{account.email ? `${account.email}${account.signedIn ? '' : ' · вхід минув'}` : 'не ввійшли'}</dd>
-          <dt>Таблиця</dt><dd>{connected ? <a href={`https://docs.google.com/spreadsheets/d/${account.sheetId}/edit`} target="_blank" rel="noopener">«Господа»</a> : 'не підключено'}</dd>
+          <dt>Таблиця</dt><dd>{connected ? <a href={`https://docs.google.com/spreadsheets/d/${account.sheetId}/edit`} target="_blank" rel="noopener" class="sheet-link">«Господа»<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg></a> : 'не підключено'}</dd>
           <dt>Остання синхронізація</dt><dd>{fmtTime(sync.lastSync)}</dd>
           {sync.status === 'error' && <><dt>Помилка</dt><dd class="err">{sync.error}</dd></>}
           {unsent > 0 && <><dt>Чекає запису в таблицю</dt><dd class={pushError ? 'err' : ''}>{unsent}{pushError && pushError !== sync.error ? ` · ${pushError}` : ''}</dd></>}

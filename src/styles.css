@@ -392,3 +392,9 @@ img { display: block; object-fit: contain; }
 /* Кнопка перенесення в порожній бібліотеці — як інші кнопки в .dialog-row */
 .migrate { flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .migrate .btn { flex: none; width: 100%; height: 60px; font-size: 18px; }
+
+/* Посилання на таблицю «Господа» */
+.sheet-link { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-weight: 700; text-decoration: none; border-radius: 8px; }
+.sheet-link:visited { color: var(--accent-ink); }
+.sheet-link:active { opacity: .6; }
+.sheet-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
