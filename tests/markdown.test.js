@@ -31,9 +31,13 @@ describe('Markdown-імпорт', () => {
     expect(shak.ingredients).toHaveLength(14);
     expect(shak.steps[2]).toMatchObject({ order: '3', timerSec: '300', timerLabel: 'Цибуля й перець', kind: 'wait', items: 'Кмин або паприка=½ ч. л.' });
     expect(shak.steps[5]).toMatchObject({ kind: 'parallel', tip: 'Білки мають схопитися, жовтки — лишитися м’якими.' });
-    expect(soup.recipe).toMatchObject({ stages: 'Заготовка|Зранку', slot: 'both' });
-    expect(soup.ingredients.filter((r) => r.stage === 'Заготовка').map((r) => r.order)).toEqual(['1', '2', '3', '4']);
-    expect(soup.steps.find((s) => s.stage === 'Зранку' && s.order === '5')).toMatchObject({ group: 'Яйця й тортилья', timerSec: '540' });
+    expect(soup.recipe).toMatchObject({ stages: '', slot: 'both' });
+    expect(soup.ingredients).toHaveLength(13);
+    expect(soup.steps.find((s) => s.order === '7')).toMatchObject({ group: 'Яйця й тортилья', timerSec: '540', kind: 'parallel' });
+
+    const staged = parseRecipesMd('# Т\n\n- id: t\n- розділ: вихідні\n\n## Етап «А»\n\n### Продукти\n\n- Яйця — 2 шт.\n\n### Кроки\n\n1. Зварити\n\n## Етап «Б»\n\n### Кроки\n\n1. Подати');
+    expect(staged.errors).toEqual([]);
+    expect(staged.dishes[0].recipe.stages).toBe('А|Б');
 
     const rows = {
       recipes: dishes.map((d) => d.recipe),
@@ -42,7 +46,7 @@ describe('Markdown-імпорт', () => {
       sets: [], products: [], events: [],
     };
     const cards = buildLibrary(rows);
-    expect(cards.length).toBe(3); // шакшука + два етапи супу
+    expect(cards.length).toBe(2);
   });
 
   it('зрозумілі помилки', () => {
