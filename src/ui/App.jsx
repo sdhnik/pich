@@ -36,6 +36,8 @@ export function App() {
   const [syncOpen, setSyncOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  // ?start показує стартовий екран і після першого запуску — щоб подивитися.
+  const [preview, setPreview] = useState(() => new URLSearchParams(location.search).has('start'));
   const [outbox, setOutboxState] = useState([]); // зміни, що ще не дійшли до таблиці
   const [pushError, setPushError] = useState('');
   const [now, setNow] = useState(Date.now());
@@ -255,7 +257,10 @@ export function App() {
   if (!ready) return <div class="boot" />;
 
   // Стартовий екран: ще немає ні таблиці, ні прикладів.
-  if (!connected && !rows && !session) return <Start onSignIn={signIn} onDemo={useDemo} />;
+  if (preview || (!connected && !rows && !session)) {
+    const leave = () => { if (preview) { history.replaceState(null, '', location.pathname); setPreview(false); } };
+    return <Start onSignIn={() => signIn().finally(leave)} onDemo={() => { leave(); return rows || connected ? null : useDemo(); }} />;
+  }
 
   let body;
   if (screen === 'products' && session?.phase === 'products') {

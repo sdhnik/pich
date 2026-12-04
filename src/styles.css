@@ -349,10 +349,35 @@ img { display: block; object-fit: contain; }
 /* Вхід через Google і стартовий екран */
 .btn.google { background: #fff; color: #1F1F1F; border: 2px solid #DADCE0; font-weight: 700; }
 .err-text { color: var(--danger); }
-.start { display: flex; align-items: center; justify-content: center; padding: 24px; }
-.start-card { width: 560px; max-width: 100%; padding: 40px; border-radius: 28px; background: #fff; box-shadow: var(--shadow); display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; }
-.start-card h1 { font-size: 40px; font-weight: 800; }
-.start-sub { font-size: 19px; color: var(--ink-2); line-height: 1.4; }
+.start { flex-direction: row; align-items: center; justify-content: center; gap: 56px; padding: 32px 56px; }
+.start-art { position: relative; width: 440px; height: 440px; flex: none; }
+.start-art .ring { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; margin: -180px 0 0 -180px; border-radius: 50%; background: rgba(255, 255, 255, .65); }
+.start-art .core { position: absolute; left: 50%; top: 50%; width: 240px; height: 240px; margin: -120px 0 0 -120px; border-radius: 50%; background: #fff; box-shadow: 0 16px 40px rgba(20, 40, 30, .08); display: grid; place-items: center; }
+.start-art .core img { width: 176px; height: 176px; object-fit: contain; border-radius: 40px; }
+.float { position: absolute; border-radius: 28px; background: #fff; display: grid; place-items: center; box-shadow: 0 8px 20px rgba(20, 40, 30, .08); }
+.float img { object-fit: contain; }
+.start-text { width: 520px; max-width: 100%; display: flex; flex-direction: column; gap: 14px; }
+.start-title { font-size: 48px; font-weight: 800; letter-spacing: -.02em; }
+.start-sub { font-size: 20px; color: var(--ink-2); line-height: 1.4; }
+.start-points { display: flex; flex-direction: column; gap: 14px; padding: 6px 0 10px; }
+.start-points div { display: flex; gap: 16px; align-items: center; font-size: 18px; font-weight: 600; color: var(--ink-2); }
+.start-points span { width: 52px; height: 52px; border-radius: 16px; background: #fff; display: grid; place-items: center; flex: none; box-shadow: var(--shadow); }
+.start-actions { display: flex; flex-direction: column; gap: 8px; }
+.start-note { font-size: 15px; color: var(--muted); text-align: center; padding: 2px 0 2px; }
+.btn.ghost-start { background: transparent; color: var(--ink-2); }
+/* Планшет вертикально і телефон: усе в стовпчик */
+@media (orientation: portrait), (max-width: 900px) {
+  .start { flex-direction: column; gap: 20px; padding: 24px; overflow-y: auto; justify-content: safe center; }
+  .start-art { width: 380px; height: 380px; max-width: 100%; transform: scale(.9); margin-top: 8px; }
+  .start-text { width: 560px; }
+}
+@media (max-width: 520px) {
+  .start-art { transform: scale(.72); margin: -40px 0; }
+  .start-title { font-size: 38px; }
+}
+@media (max-height: 700px) and (orientation: landscape) {
+  .start-art { transform: scale(.8); margin: -40px; }
+}
 
 /* Імпорт з Markdown */
 .md-input { width: 100%; min-height: 220px; padding: 14px; border-radius: 14px; border: 2px solid #E3E6E1; font: 15px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
