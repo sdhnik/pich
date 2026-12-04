@@ -37,6 +37,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,webp,svg,woff2}'],
         maximumFileSizeToCacheInBytes: 3000000,
+        // /recipes/next/ і /recipes/old/ — окремі збірки зі своїм офлайн-кешем, їх не підміняємо
+        navigateFallbackDenylist: base === '/recipes/' ? [/^\/recipes\/(next|old)\//] : [],
       },
     }),
   ],
