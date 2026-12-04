@@ -14,8 +14,8 @@ function MigrateButton({ onMigrate }) {
     setState({ busy: true, msg: '', err: false });
     try {
       const counts = await onMigrate();
-      const parts = Object.entries(counts).map(([t, n]) => `${NAMES[t] || t}: ${n}`);
-      setState({ busy: false, msg: parts.length ? `Перенесено — ${parts.join(' · ')}` : 'Нового в старій таблиці немає', err: false });
+      const parts = Object.entries(counts).filter(([t]) => t !== 'noRecipes').map(([t, n]) => `${NAMES[t] || t}: ${n}`);
+      setState({ busy: false, msg: counts.noRecipes ? 'Стара таблиця не віддає рецептів. Оновіть у ній Code.gs і розгорніть нову версію, потім спробуйте ще раз' : parts.length ? `Перенесено — ${parts.join(' · ')}` : 'Нового в старій таблиці немає', err: counts.noRecipes });
     } catch (e) {
       setState({ busy: false, msg: e.message || 'Не вдалося перенести', err: true });
     }

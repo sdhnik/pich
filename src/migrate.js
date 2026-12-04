@@ -54,9 +54,11 @@ async function legacyFrom(name) {
 /** Усе зі старої таблиці: Комора (pull з початку) і Книга рецептів (якщо там є аркуші рецептів). */
 export async function fetchLegacy({ url, key }, fetchFn = (...a) => fetch(...a)) {
   key = key.trim();
-  const ping = await get(fetchFn, url, { action: 'ping', key });
+  await get(fetchFn, url, { action: 'ping', key });
   const pull = await get(fetchFn, url, { action: 'pull', key, eventsFrom: 0, productsSince: '', cooklogFrom: 0 });
-  const rec = ping.recipes ? await get(fetchFn, url, { action: 'recipes', key }) : {};
+  // Рецепти пробуємо завжди: старе розгортання скрипта могло не казати про них у ping.
+  // Скрипт без рецептів відповідає помилкою або без поля recipes — тоді позначаємо, що їх немає.
+  const rec = await get(fetchFn, url, { action: 'recipes', key }).catch(() => ({}));
   // pantry ставить Піч: у старому скрипті він є лише у відповіді для рецептів
   const pantry = new Map((rec.products || []).map((p) => [String(p.id), p.pantry]));
   return {
@@ -67,6 +69,7 @@ export async function fetchLegacy({ url, key }, fetchFn = (...a) => fetch(...a))
     ingredients: (rec.ingredients || []).filter((r) => r.recipeId),
     steps: (rec.steps || []).filter((r) => r.recipeId),
     sets: (rec.sets || []).filter((r) => r.id),
+    noRecipes: !Array.isArray(rec.recipes),
   };
 }
 
@@ -106,5 +109,6 @@ export async function migrate(h, connection, fetchFn) {
   }
 
   await h.sync();
+  if (old.noRecipes) counts.noRecipes = true;
   return counts;
 }
