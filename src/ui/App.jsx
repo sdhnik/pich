@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getMeta, setMeta, delMeta } from '../db.js';
 import { pullRecipes, pushOutbox } from '../sync.js';
 import { hospoda, AuthNeeded } from '../hospoda.js';
+import { legacyConnection, migrate } from '../migrate.js';
 import { buildLibrary } from '../core/recipes.js';
 import { planLinks, applyLinks } from '../core/link.js';
 import { outOfStock, todayISO } from '../core/stock.js';
@@ -26,6 +27,7 @@ export function App() {
   const [rows, setRows] = useState(null); // рядки таблиці (або приклади)
   // Обліковий запис Google і таблиця «Господа»: { email, signedIn, sheetId, pending }.
   const [account, setAccount] = useState({ email: '', signedIn: false, sheetId: '', pending: 0 });
+  const [legacy, setLegacy] = useState(null); // адреса й ключ старої таблиці на цьому пристрої
   const [sync, setSync] = useState({ lastSync: null, status: 'idle', error: '' });
   const [session, setSessionState] = useState(null);
   const [screen, setScreen] = useState('library');
@@ -52,6 +54,7 @@ export function App() {
       setReady(true);
       // Комора на цьому пристрої вже ввійшла й знайшла таблицю — Піч бачить її одразу.
       if (acc.sheetId) runSync();
+      legacyConnection().then(setLegacy);
     })();
   }, []);
 
@@ -137,6 +140,13 @@ export function App() {
     await hospoda.connect();
     if (rowsRef.current?.demo) { setRows(null); await delMeta('rows'); }
     return runSync();
+  }
+
+  /** Перенести все зі старої таблиці (Apps Script) у «Господу», потім перечитати рецепти. */
+  async function migrateLegacy() {
+    const counts = await migrate(hospoda, legacy);
+    await runSync();
+    return counts;
   }
 
   /** Вийти з Google: копія рецептів лишається на планшеті, нові записи чекають наступного входу. */
@@ -294,6 +304,7 @@ export function App() {
         connected={connected}
         sync={sync}
         onSignIn={signIn}
+        onMigrate={legacy && account.signedIn ? migrateLegacy : null}
         session={session}
         now={now}
         onCook={startCooking}

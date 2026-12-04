@@ -5,6 +5,29 @@ import { setCards, setFor, daysOf, defaultSetName, DAY_SHORT, WEEK } from '../co
 import { Dish, Ico, Logo, Dialog, useLongPress } from './components.jsx';
 import { GoogleButton } from './GoogleButton.jsx';
 
+const NAMES = { products: 'товари', events: 'події', cooklog: 'журнал', recipes: 'рецепти', ingredients: 'інгредієнти', steps: 'кроки', sets: 'набори' };
+
+/** Перенесення зі старої таблиці: кнопка, хід і результат. */
+function MigrateButton({ onMigrate }) {
+  const [state, setState] = useState({ busy: false, msg: '', err: false });
+  const go = async () => {
+    setState({ busy: true, msg: '', err: false });
+    try {
+      const counts = await onMigrate();
+      const parts = Object.entries(counts).map(([t, n]) => `${NAMES[t] || t}: ${n}`);
+      setState({ busy: false, msg: parts.length ? `Перенесено — ${parts.join(' · ')}` : 'Нового в старій таблиці немає', err: false });
+    } catch (e) {
+      setState({ busy: false, msg: e.message || 'Не вдалося перенести', err: true });
+    }
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
+      <button class="btn accent" disabled={state.busy} onClick={go}>{state.busy ? 'Переношу…' : 'Перенести зі старої таблиці'}</button>
+      {state.msg && <p class={`muted ${state.err ? 'err-text' : ''}`}>{state.msg}</p>}
+    </div>
+  );
+}
+
 const WD = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота'];
 const MONTHS = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 const dayLabel = (d) => `${WD[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`;
@@ -75,7 +98,7 @@ function SetDialog({ title, set, cards, onSave, onDelete, onClose }) {
   );
 }
 
-export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connected, sync, onSignIn, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onSaveSet, onEditSet, onDeleteSet }) {
+export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onSaveSet, onEditSet, onDeleteSet }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
   const [setDlg, setSetDlg] = useState(null); // { mode: 'new' } | { mode: 'edit', set }
@@ -167,9 +190,11 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connect
         {!cards.length && (
           <div class="empty">
             <b>Рецептів поки немає</b>
-            <p>{connected ? 'У таблиці «Господа» ще немає рецептів. Перенесіть їх зі старої таблиці в налаштуваннях Комори або додайте в аркуші recipes, ingredients і steps.' : 'Увійдіть через Google, щоб бачити рецепти з таблиці «Господа», або спробуйте застосунок на прикладах.'}</p>
+            <p>{!connected ? 'Увійдіть через Google, щоб бачити рецепти з таблиці «Господа», або спробуйте застосунок на прикладах.'
+              : onMigrate ? 'У таблиці «Господа» ще немає рецептів. На цьому пристрої є підключення до старої таблиці — перенесіть усе звідти. Стара таблиця не зміниться.'
+                : 'У таблиці «Господа» ще немає рецептів. Перенесіть їх зі старої таблиці: Комора → ⚙ Налаштування → «Стара таблиця» (на телефоні, де стоїть стара Комора), або відкрийте Піч на планшеті зі старою Книгою рецептів.'}</p>
             <div class="dialog-row">
-              {connected ? <button class="btn accent" onClick={onSync}>Синхронізація</button> : <GoogleButton onSignIn={onSignIn} class="" />}
+              {connected && onMigrate ? <MigrateButton onMigrate={onMigrate} /> : connected ? <button class="btn accent" onClick={onSync}>Синхронізація</button> : <GoogleButton onSignIn={onSignIn} class="" />}
               {!connected && <button class="btn soft" onClick={onDemo}>Спробувати на прикладах</button>}
             </div>
           </div>
