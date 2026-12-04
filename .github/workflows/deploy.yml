@@ -1,7 +1,10 @@
 name: Deploy to GitHub Pages
 
-# main → /recipes/. Поки нова версія на ядрі Господи перевіряється, гілка hospoda збирається
-# в /recipes/next/ того ж сайту (preview.yml у гілці запускає цей workflow після кожного пушу).
+# main → /<назва репозиторію>/ (Піч на ядрі Господи; після перейменування recipes → pich адреса стане /pich/).
+# Остання Книга рецептів на Apps Script лишається на /<назва>/old/.
+
+env:
+  BASE_PATH: /${{ github.event.repository.name }}/
 
 on:
   push:
@@ -32,22 +35,17 @@ jobs:
       - run: npm test
       - run: npm run build
 
-      - name: Is there a hospoda branch?
-        id: next
-        run: git ls-remote --exit-code --heads origin hospoda && echo "exists=true" >> "$GITHUB_OUTPUT" || true
+      # Стара Книга рецептів на Apps Script — запасна на <base>old/, доки Піч не обжилась.
       - uses: actions/checkout@v7
-        if: steps.next.outputs.exists == 'true'
         with:
-          ref: hospoda
-          path: next-src
-      - name: Build hospoda branch into /recipes/next/
-        if: steps.next.outputs.exists == 'true'
-        working-directory: next-src
+          ref: ed7dea43e1165c106b3db091126c576cf37bfa28
+          path: old-src
+      - name: Build old version into old/
+        working-directory: old-src
         run: |
           npm ci
-          npm test
-          BASE_PATH=/recipes/next/ npm run build
-          cp -r dist ../dist/next
+          BASE_PATH=${BASE_PATH}old/ npm run build
+          cp -r dist ../dist/old
 
       - uses: actions/upload-pages-artifact@v5
         with:
