@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@fontsource/onest": "^5.3.1",
-    "hospoda-core": "github:sdhnik/hospoda#42f1a237dce0e55bcced8384e9c92be2f07052f0",
+    "hospoda-core": "github:sdhnik/hospoda#1.1.0",
     "idb": "^8.0.4",
     "preact": "^10.29.8"
   },

@@ -37,12 +37,12 @@ npm run seed:gs   # оновити приклади в apps-script/Code.gs з sr
 ## Публікація
 
 Кожен пуш у `main`: тести → білд → GitHub Pages (**Settings → Pages → Source: GitHub Actions**).
-Адреса: `https://sdhnik.github.io/recipes/` (після перейменування репозиторію на `pich` — `https://sdhnik.github.io/pich/`; збірка бере назву репозиторію сама). Стара Книга рецептів на Apps Script — `…/old/` (запасна).
+Адреса: `https://sdhnik.github.io/pich/` (адреса береться з назви репозиторію). Стара Книга рецептів на Apps Script — `…/old/` (запасна).
 
 ## На планшеті
 
 Встановлення як застосунку (WebAPK) на IT-701A падає при запуску, тому використовується **ярлик Chrome**:
-Chrome → https://sdhnik.github.io/recipes/ (після перейменування — /pich/) → ⋮ → «Додати на головний екран» → «Створити ярлик».
+Chrome → https://sdhnik.github.io/pich/ → ⋮ → «Додати на головний екран» → «Створити ярлик».
 Перший тап розгортає сайт на весь екран (`src/fullscreen.js`); вимкнути — у вікні синхронізації.
 
 ## Таблиця
