@@ -68,7 +68,7 @@ img { display: block; object-fit: contain; }
 .icon-btn.spin svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .round-btn { width: 48px; height: 48px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; }
-.link { height: 44px; padding: 0 8px; font-size: 16px; font-weight: 700; color: var(--ink-2); }
+.link { height: 44px; padding: 0 8px; white-space: nowrap; font-size: 16px; font-weight: 700; color: var(--ink-2); }
 .link.danger { color: var(--danger); }
 
 .ico-round { flex-shrink: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--soft); }
@@ -84,7 +84,8 @@ img { display: block; object-fit: contain; }
 .dialog-text { font-size: 18px; line-height: 1.4; color: var(--ink-2); }
 .dialog-row { display: flex; gap: 12px; }
 .dialog-row .btn { flex: 1; height: 60px; font-size: 18px; }
-.dialog-row.between { justify-content: space-between; align-items: center; }
+.dialog-row.between { justify-content: space-between; align-items: flex-end; flex-wrap: wrap; }
+.dialog-row.between > span { display: flex; flex-direction: column; align-items: flex-start; }
 .dialog-top { display: flex; align-items: center; justify-content: space-between; }
 .dialog.sync { width: 640px; gap: 14px; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 16px; font-weight: 700; color: var(--ink-2); }
