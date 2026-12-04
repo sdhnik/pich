@@ -18,6 +18,8 @@ import { Finish } from './Finish.jsx';
 import { SyncModal } from './SyncModal.jsx';
 import { LinksModal } from './LinksModal.jsx';
 import { Start } from './Start.jsx';
+import { ImportModal } from './ImportModal.jsx';
+import { importDishes } from '../core/markdown.js';
 import { AlarmBanner } from './components.jsx';
 
 const AUTH = 'Вхід у Google минув';
@@ -33,6 +35,7 @@ export function App() {
   const [screen, setScreen] = useState('library');
   const [syncOpen, setSyncOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [outbox, setOutboxState] = useState([]); // зміни, що ще не дійшли до таблиці
   const [pushError, setPushError] = useState('');
   const [now, setNow] = useState(Date.now());
@@ -335,6 +338,13 @@ export function App() {
       {linksOpen && (
         <LinksModal ask={linksAsk} products={rows?.products || []} onSave={saveLinks} onClose={() => setLinksOpen(false)} />
       )}
+      {importOpen && (
+        <ImportModal
+          existing={rows && !rows.demo ? rows.recipes || [] : []}
+          onImport={async (dishes) => { await importDishes(hospoda, dishes); await runSync(); }}
+          onClose={() => setImportOpen(false)}
+        />
+      )}
       {syncOpen && (
         <SyncModal
           account={account}
@@ -343,6 +353,7 @@ export function App() {
           onSignIn={signIn}
           onSyncNow={() => runSync()}
           onSignOut={signOut}
+          onImport={account.signedIn ? () => { setSyncOpen(false); setImportOpen(true); } : null}
           onLinks={rows && !rows.demo && (rows.products || []).length ? () => { setSyncOpen(false); setLinksOpen(true); } : null}
           linksLeft={linksAsk.length}
           unsent={outbox.length}

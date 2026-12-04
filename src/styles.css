@@ -353,3 +353,14 @@ img { display: block; object-fit: contain; }
 .start-card { width: 560px; max-width: 100%; padding: 40px; border-radius: 28px; background: #fff; box-shadow: var(--shadow); display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; }
 .start-card h1 { font-size: 40px; font-weight: 800; }
 .start-sub { font-size: 19px; color: var(--ink-2); line-height: 1.4; }
+
+/* Імпорт з Markdown */
+.md-input { width: 100%; min-height: 220px; padding: 14px; border-radius: 14px; border: 2px solid #E3E6E1; font: 15px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+.md-input:focus { border-color: var(--accent); outline: none; }
+.md-errors { margin: 0; padding: 12px 16px 12px 32px; border-radius: 14px; background: var(--warn-bg); color: var(--warn-ink); font-size: 15px; font-weight: 600; display: flex; flex-direction: column; gap: 4px; }
+.md-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow: auto; }
+.md-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 14px; border-radius: 14px; background: var(--soft); }
+.md-list li b { font-size: 17px; }
+.md-list li span:not(.pill) { grid-column: 1; font-size: 14px; color: var(--muted); font-weight: 600; }
+.md-list li .pill { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.md-list .pill { background: #fff; }
