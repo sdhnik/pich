@@ -74,7 +74,7 @@ export function Item({ icon, size = 44, img = Math.round(size * 0.72), class: cl
 
 export function Logo({ size = 52 }) {
   return (
-    <svg role="img" aria-label="Книга рецептів" width={size} height={size} viewBox="0 0 64 64">
+    <svg role="img" aria-label="Піч" width={size} height={size} viewBox="0 0 64 64">
       <defs><linearGradient id="lg" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#E4EFEA" /><stop offset="0.45" stop-color="#EEF2E8" /><stop offset="1" stop-color="#F7F1E3" /></linearGradient></defs>
       <rect width="64" height="64" rx="15" fill="url(#lg)" />
       <path d="M24 17c-2 2.5 2 4.5 0 7M32 15c-2 2.5 2 4.5 0 7M40 17c-2 2.5 2 4.5 0 7" fill="none" stroke="#B9C7BF" stroke-width="2.4" stroke-linecap="round" />

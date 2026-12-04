@@ -3,6 +3,7 @@ import { librarySections, isUsual, usualLabel } from '../core/recipes.js';
 import * as S from '../core/session.js';
 import { setCards, setFor, daysOf, defaultSetName, DAY_SHORT, WEEK } from '../core/sets.js';
 import { Dish, Ico, Logo, Dialog, useLongPress } from './components.jsx';
+import { GoogleButton } from './GoogleButton.jsx';
 
 const WD = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота'];
 const MONTHS = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
@@ -74,7 +75,7 @@ function SetDialog({ title, set, cards, onSave, onDelete, onClose }) {
   );
 }
 
-export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connected, sync, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onSaveSet, onEditSet, onDeleteSet }) {
+export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connected, sync, onSignIn, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onSaveSet, onEditSet, onDeleteSet }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
   const [setDlg, setSetDlg] = useState(null); // { mode: 'new' } | { mode: 'edit', set }
@@ -96,8 +97,9 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connect
     onCook(picked, pickedSet?.id || '');
   };
 
-  const syncIcon = sync.status === 'error' ? 'cloudErr' : connected ? 'cloudOk' : 'cloud';
-  const syncColor = sync.status === 'error' ? '#B8401C' : connected ? '#3FA374' : '#5B605C';
+  const bad = sync.status === 'error' || sync.status === 'auth';
+  const syncIcon = bad ? 'cloudErr' : connected ? 'cloudOk' : 'cloud';
+  const syncColor = bad ? '#B8401C' : connected ? '#3FA374' : '#5B605C';
 
   return (
     <div class="screen library">
@@ -106,7 +108,7 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connect
           <div class="lib-title">
             <Logo />
             <div>
-              <h1>Книга рецептів</h1>
+              <h1>Піч</h1>
               <span>{dayLabel(new Date())}</span>
             </div>
           </div>
@@ -129,8 +131,8 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connect
 
         {demo && (
           <div class="note-card">
-            <span>Це рецепти-приклади з меню. Підключіть таблицю, щоб бачити свої.</span>
-            <button class="btn soft small" onClick={onSync}>Підключити таблицю</button>
+            <span>Це рецепти-приклади з меню. Увійдіть через Google, щоб бачити свої.</span>
+            <GoogleButton onSignIn={onSignIn} class="small" />
           </div>
         )}
 
@@ -141,7 +143,14 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connect
           </div>
         )}
 
-        {unsent && unsent.count > 0 && sync.status !== 'error' && (
+        {sync.status === 'auth' && !demo && (
+          <div class="note-card warn">
+            <span>Вхід у Google минув{unsent?.count ? `, ${unsent.count} ${S.plural(unsent.count, ['запис чекає', 'записи чекають', 'записів чекають'])}` : ''}. Готувати можна й так, з останньої копії.</span>
+            <GoogleButton onSignIn={onSignIn} cta="Увійти" class="small" />
+          </div>
+        )}
+
+        {unsent && unsent.count > 0 && sync.status !== 'error' && sync.status !== 'auth' && (
           <div class="note-card warn">
             <span>Не записано в таблицю ({unsent.count}): {unsent.error}. Спробую ще при наступній синхронізації.</span>
             <button class="btn soft small" onClick={onSync}>Деталі</button>
@@ -158,9 +167,9 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connect
         {!cards.length && (
           <div class="empty">
             <b>Рецептів поки немає</b>
-            <p>{connected ? 'У таблиці ще немає рецептів. Додайте їх в аркуші recipes, ingredients і steps або запустіть у скрипті функцію seedRecipes.' : 'Підключіть ту саму таблицю, що й у Коморі, або спробуйте застосунок на прикладах.'}</p>
+            <p>{connected ? 'У таблиці «Господа» ще немає рецептів. Перенесіть їх зі старої таблиці в налаштуваннях Комори або додайте в аркуші recipes, ingredients і steps.' : 'Увійдіть через Google, щоб бачити рецепти з таблиці «Господа», або спробуйте застосунок на прикладах.'}</p>
             <div class="dialog-row">
-              <button class="btn accent" onClick={onSync}>{connected ? 'Синхронізація' : 'Підключити таблицю'}</button>
+              {connected ? <button class="btn accent" onClick={onSync}>Синхронізація</button> : <GoogleButton onSignIn={onSignIn} class="" />}
               {!connected && <button class="btn soft" onClick={onDemo}>Спробувати на прикладах</button>}
             </div>
           </div>

@@ -1,68 +1,40 @@
-// Обмін з таблицею через спільний з Коморою Apps Script (apps-script/Code.gs):
-// читання рецептів, наборів і журналу Комори; запис журналу готування, наборів і зв'язків продуктів.
+// Обмін з таблицею «Господа» через ядро (hospoda-core): читання рецептів, наборів і товарів та
+// журналу Комори; запис журналу готування, наборів і зв'язків продуктів з товарами Комори.
 
-class SyncError extends Error {}
+import { AuthNeeded } from 'hospoda-core';
 
-const MESSAGES = {
-  key: 'Невірний ключ',
-  setup: 'У таблиці немає аркушів рецептів. Оновіть скрипт і запустіть setup',
-  json: 'Таблиця не зрозуміла запит',
-};
+const BOOL = (v) => v === true || String(v).toLowerCase() === 'true';
+const strip = ({ _row, ...row }) => row;
 
-async function request(url, options) {
-  let res;
-  try {
-    res = await fetch(url, { redirect: 'follow', ...options });
-  } catch {
-    throw new SyncError('Немає зв’язку з таблицею');
-  }
-  let body;
-  try {
-    body = await res.json();
-  } catch {
-    throw new SyncError('Таблиця відповіла не так, як очікувалось. Перевірте адресу і доступ «Усі»');
-  }
-  if (!body.ok) throw new SyncError(MESSAGES[body.error] ?? 'Помилка таблиці');
-  return body;
-}
-
-/** Скрипт у таблиці ще без етапу 2: старий doPost відповідає ok, але нічого з цього не записує. */
-export const STALE = 'Скрипт у таблиці старий: набори, журнал і зв’язки не записуються. Вставте новий Code.gs, запустіть setup і розгорніть нову версію';
-
-const withParams = (url, params) => `${url}${url.includes('?') ? '&' : '?'}${new URLSearchParams(params)}`;
-
-/** Перевірка адреси й ключа. Кидає помилку, якщо скрипт ще старий (без рецептів). */
-export async function ping(url, key) {
-  const body = await request(withParams(url.trim(), { action: 'ping', key: key.trim() }));
-  if (!body.recipes) throw new SyncError('Скрипт відповідає, але він ще без рецептів. Оновіть Code.gs і запустіть setup');
-}
-
-/** Рецепти, продукти, кроки й довідник Комори — рядками таблиці. */
-export async function pullRecipes({ syncUrl, syncKey }) {
-  const body = await request(withParams(syncUrl.trim(), { action: 'recipes', key: syncKey.trim() }));
+/** Рецепти, продукти, кроки й довідник Комори — рядками таблиці. Без входу кидає AuthNeeded. */
+export async function pullRecipes(h) {
+  const st = await h.status();
+  if (!st.sheetId) throw new Error('Таблицю ще не підключено');
+  if (!st.signedIn) throw new AuthNeeded();
+  const r = await h.read(['recipes', 'ingredients', 'steps', 'sets', 'products', 'events']);
   return {
-    recipes: body.recipes || [],
-    ingredients: body.ingredients || [],
-    steps: body.steps || [],
-    sets: body.sets || [],
-    products: body.products || [],
-    events: body.events || [],
-    stale: body.sets === undefined, // старий скрипт не віддає наборів
+    recipes: r.recipes.map(strip),
+    ingredients: r.ingredients.map(strip),
+    steps: r.steps.map(strip),
+    sets: r.sets.filter((x) => x.id && !x.deletedAt).map(strip),
+    products: r.products.filter((p) => p.id && !BOOL(p.deleted)).map(({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry }) => ({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry })),
+    events: r.events.filter((e) => e.id).map(({ id, date, productId, type, value }) => ({ id, date, productId, type, value })),
   };
 }
 
 /**
- * Черга змін → таблиця одним запитом. outbox: [{ kind: 'cooklog' | 'set' | 'link', data }].
- * Кидає помилку, якщо не вдалося, — тоді черга лишається як є.
+ * Черга змін → таблиця. outbox: [{ kind: 'cooklog' | 'set' | 'link', data }].
+ * Зміни переходять у чергу ядра (вона живе в базі й переживає перезапуск), потім відправляються.
+ * Кидає помилку, якщо відправити не вдалося, — тоді вони чекають у черзі ядра.
  */
-export async function pushOutbox({ syncUrl, syncKey }, outbox) {
-  if (!outbox.length) return;
-  const pick = (kind) => outbox.filter((o) => o.kind === kind).map((o) => o.data);
-  const body = await request(syncUrl.trim(), {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ key: syncKey.trim(), recipesApp: true, cooklog: pick('cooklog'), sets: pick('set'), links: pick('link') }),
-  });
-  if (body.setsUpserted === undefined) throw new SyncError(STALE);
-  return body;
+export async function pushOutbox(h, outbox) {
+  for (const o of outbox) {
+    if (o.kind === 'cooklog') await h.append('cooklog', o.data);
+    else if (o.kind === 'set') await h.upsert('sets', o.data);
+    else if (o.kind === 'link') await h.patch('ingredients', { name: o.data.name }, { productId: o.data.productId });
+  }
+  const st = await h.status();
+  if (!st.sheetId) return;
+  if (!st.signedIn) throw new AuthNeeded();
+  await h.sync();
 }

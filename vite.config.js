@@ -17,8 +17,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png'],
       manifest: {
-        name: 'Книга рецептів',
-        short_name: 'Рецепти',
+        name: 'Піч',
+        short_name: 'Піч',
         description: 'Покрокове готування на планшеті',
         lang: 'uk',
         start_url: base,
@@ -37,6 +37,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,webp,svg,woff2}'],
         maximumFileSizeToCacheInBytes: 3000000,
+        // /recipes/next/ і /recipes/old/ — окремі збірки зі своїм офлайн-кешем, їх не підміняємо
+        navigateFallbackDenylist: base === '/recipes/' ? [/^\/recipes\/(next|old)\//] : [],
       },
     }),
   ],

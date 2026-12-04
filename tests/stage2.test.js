@@ -263,12 +263,53 @@ describe('Apps Script: етап 2', () => {
   });
 });
 
-describe('Відправка в таблицю', () => {
-  it('старий скрипт (doPost без етапу 2) — помилка, а не тихий «успіх»', async () => {
-    const { pushOutbox, STALE } = await import('../src/sync.js');
-    globalThis.fetch = async () => ({ json: async () => ({ ok: true, eventsAdded: 0, productsUpserted: 0 }) });
-    await expect(pushOutbox({ syncUrl: 'https://x/exec', syncKey: 'k' }, [{ kind: 'set', data: { id: 's' } }])).rejects.toThrow(STALE);
-    globalThis.fetch = async () => ({ json: async () => ({ ok: true, cooklogAdded: 0, setsUpserted: 1, linksApplied: 0 }) });
-    await expect(pushOutbox({ syncUrl: 'https://x/exec', syncKey: 'k' }, [{ kind: 'set', data: { id: 's' } }])).resolves.toMatchObject({ setsUpserted: 1 });
+describe('Таблиця «Господа» через ядро', () => {
+  async function connected() {
+    await import('fake-indexeddb/auto');
+    const { createHospoda, setToken } = await import('hospoda-core');
+    const { fakeGoogle } = await import('./fakeGoogle.js');
+    const g = fakeGoogle();
+    const h = createHospoda({ app: 'recipes', fetchFn: g.fetch });
+    await h.init();
+    await h.signOut(); // забути таблицю попереднього тесту
+    await setToken('t1');
+    await h.signIn();
+    const { id } = await h.connect();
+    return { g, h, id };
+  }
+
+  it('журнал, набори й зв’язки доходять до таблиці; читання — без видалених', async () => {
+    const { pushOutbox, pullRecipes } = await import('../src/sync.js');
+    const { g, h, id } = await connected();
+    await h.append('ingredients', { recipeId: 'r1', order: '1', name: 'Яйця', qty: '3 шт.' });
+    await h.append('ingredients', { recipeId: 'r2', order: '1', name: 'яйця', qty: '2 шт.' });
+    await h.upsert('products', { id: 'p1', name: 'Яйця', pantry: 'true' });
+    await h.upsert('products', { id: 'p2', name: 'Старе', deleted: 'true' });
+    await h.sync();
+
+    await pushOutbox(h, [
+      { kind: 'cooklog', data: { id: 'c1', at: '2026-12-04T08:00:00Z', recipeId: 'r1', setId: '', missing: '', used: 'p1=150' } },
+      { kind: 'set', data: { id: 's1', name: 'Субота', items: 'r1;r2', days: 'сб' } },
+      { kind: 'set', data: { id: 's2', name: 'Старий', items: 'r1', days: '', deletedAt: '2026-12-01' } },
+      { kind: 'link', data: { name: 'Яйця', productId: 'p1' } },
+    ]);
+    expect(g.table(id, 'cooklog')[0]).toMatchObject({ id: 'c1', used: 'p1=150' });
+    expect(g.table(id, 'ingredients').map((r) => r.productId)).toEqual(['p1', 'p1']);
+
+    const data = await pullRecipes(h);
+    expect(data.sets.map((x) => x.id)).toEqual(['s1']);
+    expect(data.products.map((p) => p.id)).toEqual(['p1']);
+    expect(data.ingredients[0]._row).toBeUndefined();
+  });
+
+  it('вхід минув — AuthNeeded, а записи чекають у черзі ядра', async () => {
+    const { pushOutbox, pullRecipes } = await import('../src/sync.js');
+    const { setToken } = await import('hospoda-core');
+    const { h } = await connected();
+    await setToken('t1', 0);
+    await h.init();
+    await expect(pushOutbox(h, [{ kind: 'cooklog', data: { id: 'c9', at: '', recipeId: 'r1' } }])).rejects.toThrow('увійти');
+    await expect(pullRecipes(h)).rejects.toThrow('увійти');
+    expect((await h.status()).pending).toBe(1);
   });
 });

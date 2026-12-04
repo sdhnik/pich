@@ -1,11 +1,11 @@
-// Локальне сховище: IndexedDB «recipes» (Комора на тому ж origin має свою базу «komora»).
+// Локальне сховище: IndexedDB «hospoda-recipes» (стара Книга рецептів на тому ж сайті має базу «recipes»).
 // Тут лежать копія рецептів з таблиці, налаштування й поточна сесія готування.
 
 import { openDB } from 'idb';
 
 let dbPromise = null;
 
-export function openStore(name = 'recipes') {
+export function openStore(name = 'hospoda-recipes') {
   if (!dbPromise) {
     dbPromise = openDB(name, 1, {
       upgrade(db) { db.createObjectStore('meta'); },
