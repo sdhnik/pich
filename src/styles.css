@@ -398,3 +398,18 @@ img { display: block; object-fit: contain; }
 .sheet-link:visited { color: var(--accent-ink); }
 .sheet-link:active { opacity: .6; }
 .sheet-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* Калорії страв */
+.kcal { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.finish-kcal { margin-left: auto; font-size: 16px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+.kcal-list { display: flex; flex-direction: column; gap: 8px; }
+.kcal-dish { border-radius: 16px; background: #F6F7F5; }
+.kcal-dish summary { display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; list-style: none; }
+.kcal-dish summary::-webkit-details-marker { display: none; }
+.kcal-dish summary b { flex: 1; font-size: 17px; line-height: 1.25; }
+.kcal-sum { font-size: 16px; font-weight: 700; white-space: nowrap; }
+.kcal-sum.part { color: var(--warn-ink); }
+.kcal-dish ul { list-style: none; margin: 0; padding: 0 14px 12px 70px; display: flex; flex-direction: column; gap: 6px; }
+.kcal-dish li { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; }
+.kcal-dish li small { color: var(--ink-2); }
+.kcal-dish li.gap { color: var(--warn-ink); }

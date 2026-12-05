@@ -19,6 +19,8 @@ import { SyncModal } from './SyncModal.jsx';
 import { LinksModal } from './LinksModal.jsx';
 import { Start } from './Start.jsx';
 import { ImportModal } from './ImportModal.jsx';
+import { CaloriesModal } from './CaloriesModal.jsx';
+import { dishNutrition } from '../core/nutrition.js';
 import { importDishes } from '../core/markdown.js';
 import { AlarmBanner } from './components.jsx';
 
@@ -36,6 +38,7 @@ export function App() {
   const [syncOpen, setSyncOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [kcalOpen, setKcalOpen] = useState(false);
   // ?start показує стартовий екран і після першого запуску — щоб подивитися.
   const [preview, setPreview] = useState(() => new URLSearchParams(location.search).has('start'));
   const [outbox, setOutboxState] = useState([]); // зміни, що ще не дійшли до таблиці
@@ -187,6 +190,13 @@ export function App() {
     return { ...rows, ingredients, sets: mergeSets(rows.sets || [], pending('set')) };
   }, [rows, outbox]);
   const cards = useMemo(() => (view ? buildLibrary(view) : []), [view]);
+  // Калорії кожної страви з етикеток Комори (на одну порцію, без «за бажанням»).
+  const nutrition = useMemo(() => {
+    const products = rows && !rows.demo ? rows.products || [] : [];
+    if (!products.some((p) => p.kcal100 !== undefined && p.kcal100 !== '')) return new Map();
+    const byId = new Map(products.map((p) => [String(p.id), p]));
+    return new Map(cards.map((c) => [c.key, dishNutrition(c, byId)]));
+  }, [cards, rows]);
   const today = todayISO(new Date(now));
   const maybeOut = useMemo(() => (rows && !rows.demo ? outOfStock(rows.products, rows.events, today) : new Set()), [rows, today]);
   const linksAsk = useMemo(() => (view && !rows.demo && (rows.products || []).length ? planLinks(view.ingredients, rows.products).ask : []), [view]);
@@ -232,8 +242,9 @@ export function App() {
     let s = S.next(sessionRef.current, Date.now());
     if (s.phase === 'finish' && !s.logged && logging) {
       // Журнал готування: у чергу одразу, у таблицю — щойно буде зв'язок.
-      s = { ...s, logged: S.cooklogEntries(s).map((e) => e.id) };
-      enqueue(S.cooklogEntries(s).map((data) => ({ kind: 'cooklog', data }))).then(() => flush());
+      const entries = S.cooklogEntries(s, Date.now(), rowsRef.current?.products || []);
+      s = { ...s, logged: entries.map((e) => e.id), kcal: entries.map((e) => e.kcal) };
+      enqueue(entries.map((data) => ({ kind: 'cooklog', data }))).then(() => flush());
     }
     setSession(s);
     if (s.phase === 'finish') setScreen('finish');
@@ -310,6 +321,8 @@ export function App() {
         unsent={connected && pushError ? { count: outbox.length, error: pushError } : null}
         maybeOut={maybeOut}
         linksAsk={connected ? linksAsk.filter((a) => a.candidates.length).length : 0}
+        nutrition={nutrition}
+        onKcal={() => setKcalOpen(true)}
         demo={!!rows?.demo}
         connected={connected}
         sync={sync}
@@ -345,6 +358,14 @@ export function App() {
       {linksOpen && (
         <LinksModal ask={linksAsk} products={rows?.products || []} onSave={saveLinks} onClose={() => setLinksOpen(false)} />
       )}
+      {kcalOpen && (
+        <CaloriesModal
+          cards={cards}
+          nutrition={nutrition}
+          onLinks={linksAsk.length ? () => { setKcalOpen(false); setLinksOpen(true); } : null}
+          onClose={() => setKcalOpen(false)}
+        />
+      )}
       {importOpen && (
         <ImportModal
           existing={rows && !rows.demo ? rows.recipes || [] : []}
@@ -362,6 +383,7 @@ export function App() {
           onSignOut={signOut}
           onImport={account.signedIn ? () => { setSyncOpen(false); setImportOpen(true); } : null}
           onLinks={rows && !rows.demo && (rows.products || []).length ? () => { setSyncOpen(false); setLinksOpen(true); } : null}
+          onKcal={nutrition.size ? () => { setSyncOpen(false); setKcalOpen(true); } : null}
           linksLeft={linksAsk.length}
           unsent={outbox.length}
           pushError={pushError}

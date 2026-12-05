@@ -103,8 +103,8 @@ describe('Продукти: запаси й «Немає вдома»', () => {
     s = S.toggleProduct(s, 1, '2');
     s = { ...s, finishedAt: Date.UTC(2026, 11, 2, 8) };
     expect(S.cooklogEntries(s)).toEqual([
-      { id: `${s.id}-0`, at: '2026-12-02T08:00:00.000Z', recipeId: 'a', setId: 'set-1', missing: 'p-eggs', used: 'p-oil=5' },
-      { id: `${s.id}-1`, at: '2026-12-02T08:00:00.000Z', recipeId: 'b', setId: 'set-1', missing: '', used: 'p-lentil=80;p-oil=15' },
+      { id: `${s.id}-0`, at: '2026-12-02T08:00:00.000Z', recipeId: 'a', setId: 'set-1', missing: 'p-eggs', used: 'p-oil=5', kcal: '', protein: '' },
+      { id: `${s.id}-1`, at: '2026-12-02T08:00:00.000Z', recipeId: 'b', setId: 'set-1', missing: '', used: 'p-lentil=80;p-oil=15', kcal: '', protein: '' },
     ]);
   });
 

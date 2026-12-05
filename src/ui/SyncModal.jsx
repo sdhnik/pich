@@ -12,7 +12,7 @@ const fmtTime = (iso) => {
   return today ? `сьогодні, ${hm}` : `${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}, ${hm}`;
 };
 
-export function SyncModal({ account, sync, onClose, onSignIn, onSyncNow, onSignOut, onImport, onLinks, linksLeft = 0, unsent = 0, pushError = '' }) {
+export function SyncModal({ account, sync, onClose, onSignIn, onSyncNow, onSignOut, onImport, onLinks, onKcal, linksLeft = 0, unsent = 0, pushError = '' }) {
   const [confirmOff, setConfirmOff] = useState(false);
   const [full, setFull] = useState(fullscreenWanted());
   const connected = !!account.sheetId;
@@ -49,6 +49,9 @@ export function SyncModal({ account, sync, onClose, onSignIn, onSyncNow, onSignO
           <button class="btn soft wide-soft" onClick={onLinks}>
             <Ico name="link" size={20} color="#3C423E" /> Продукти й Комора{linksLeft ? ` · ще ${linksLeft} без зв'язку` : ' · усе зв\'язано'}
           </button>
+        )}
+        {onKcal && (
+          <button class="btn soft wide-soft" onClick={onKcal}>Калорії страв</button>
         )}
         {onImport && (
           <button class="btn soft wide-soft" onClick={onImport}>Імпорт рецептів з Markdown</button>

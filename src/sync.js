@@ -17,7 +17,7 @@ export async function pullRecipes(h) {
     ingredients: r.ingredients.map(strip),
     steps: r.steps.map(strip),
     sets: r.sets.filter((x) => x.id && !x.deletedAt).map(strip),
-    products: r.products.filter((p) => p.id && !BOOL(p.deleted)).map(({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry }) => ({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry })),
+    products: r.products.filter((p) => p.id && !BOOL(p.deleted)).map(({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece }) => ({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece })),
     events: r.events.filter((e) => e.id).map(({ id, date, productId, type, value }) => ({ id, date, productId, type, value })),
   };
 }

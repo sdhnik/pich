@@ -3,6 +3,7 @@ import { librarySections, isUsual, usualLabel } from '../core/recipes.js';
 import * as S from '../core/session.js';
 import { setCards, setFor, daysOf, defaultSetName, DAY_SHORT, WEEK } from '../core/sets.js';
 import { Dish, Ico, Logo, Dialog, useLongPress } from './components.jsx';
+import { kcalLabel } from '../core/nutrition.js';
 import { GoogleButton } from './GoogleButton.jsx';
 
 const NAMES = { products: 'товари', events: 'події', cooklog: 'журнал', recipes: 'рецепти', ingredients: 'інгредієнти', steps: 'кроки', sets: 'набори' };
@@ -98,7 +99,7 @@ function SetDialog({ title, set, cards, onSave, onDelete, onClose }) {
   );
 }
 
-export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onSaveSet, onEditSet, onDeleteSet }) {
+export function Library({ unsent, cards, sets, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onSaveSet, onEditSet, onDeleteSet }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
   const [setDlg, setSetDlg] = useState(null); // { mode: 'new' } | { mode: 'edit', set }
@@ -166,6 +167,16 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connect
           </div>
         )}
 
+        {nutrition.size > 0 && !demo && (() => {
+          const part = cards.filter((c) => nutrition.get(c.key) && !nutrition.get(c.key).complete).length;
+          return part > 0 && (
+            <div class="note-card">
+              <span>Калорії пораховано не повністю для {part} {S.plural(part, ['страви', 'страв', 'страв'])}</span>
+              <button class="btn soft small" onClick={onKcal}>Деталі</button>
+            </div>
+          );
+        })()}
+
         {sync.status === 'auth' && !demo && (
           <div class="note-card warn">
             <span>Вхід у Google минув{unsent?.count ? `, ${unsent.count} ${S.plural(unsent.count, ['запис чекає', 'записи чекають', 'записів чекають'])}` : ''}. Готувати можна й так, з останньої копії.</span>
@@ -231,6 +242,7 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, demo, connect
                     <span class="rcard-name">{c.name}</span>
                     {c.stage && <span class="pill">{c.stage}</span>}
                     {isUsual(c, today) && <span class="usual">{usualLabel(today)}</span>}
+                    {kcalLabel(nutrition.get(c.key)) && <span class="kcal">{kcalLabel(nutrition.get(c.key))}</span>}
                     {outNames(c, maybeOut).length > 0 && (
                       <span class="maybe-out"><Ico name="warn" size={15} color="#8A5A00" width={2.4} />Може не бути: {outNames(c, maybeOut).join(', ').toLowerCase()}</span>
                     )}

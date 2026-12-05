@@ -15,11 +15,12 @@ export function Finish({ s, log, onDone }) {
           <p>{sub}</p>
         </div>
         <ul class="finish-list">
-          {s.dishes.map((d) => (
+          {s.dishes.map((d, di) => (
             <li key={d.key}>
               <Dish dish={d} size={56} img={40} class="white" />
               <b>{d.name}</b>
               {d.stage && <span class="pill">{d.stage}</span>}
+              {s.kcal?.[di] ? <span class="finish-kcal">≈ {s.kcal[di]} ккал</span> : null}
             </li>
           ))}
         </ul>

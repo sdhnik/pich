@@ -2,6 +2,7 @@
 // Таймер зберігає абсолютний час завершення (endsAt), тож переживає сон і перезавантаження вкладки.
 
 import { isPrepStage } from './recipes.js';
+import { dishNutrition } from './nutrition.js';
 
 export const MAX_DISHES = 2; // готуємо щонайбільше дві страви за раз
 export const MIN_SWITCH_SEC = 60; // чекати лишилось від хвилини — є сенс перейти до іншої страви
@@ -222,9 +223,10 @@ export function waitHint(s, now = Date.now()) {
 
 /**
  * Записи cooklog для таблиці: по одному на страву.
- * missing — товари Комори, яких не було вдома; used — скільки грамів пішло (productId=грами; …).
+ * missing — товари Комори, яких не було вдома; used — скільки грамів пішло (productId=грами; …);
+ * kcal, protein — калорії й білок страви з етикеток Комори (без «Немає вдома» й необраного «за бажанням»).
  */
-export function cooklogEntries(s, now = Date.now()) {
+export function cooklogEntries(s, now = Date.now(), products = []) {
   const at = new Date(s.finishedAt ?? now).toISOString();
   return s.dishes.map((d, di) => {
     const missing = new Set();
@@ -234,10 +236,13 @@ export function cooklogEntries(s, now = Date.now()) {
       if (isMissing(s, di, x.key)) { missing.add(x.productId); continue; }
       if (x.grams > 0 && isChecked(s, di, x.key)) used.set(x.productId, (used.get(x.productId) || 0) + x.grams);
     }
+    const n = dishNutrition(d, products, { skip: (x) => isMissing(s, di, x.key) || (x.optional && !isChecked(s, di, x.key)) });
+    const counted = n.items.length > 0;
     return {
       id: `${s.id}-${di}`, at, recipeId: d.recipeId, setId: s.setId || '',
       missing: [...missing].join(','),
       used: [...used].map(([id, g]) => `${id}=${Math.round(g)}`).join(';'),
+      kcal: counted ? n.kcal : '', protein: counted ? n.protein : '',
     };
   });
 }
