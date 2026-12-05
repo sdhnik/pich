@@ -146,15 +146,19 @@ img { display: block; object-fit: contain; }
 .week-head { display: flex; align-items: center; gap: 16px; }
 .week-head h1 { font-size: 28px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
 .week-head span { font-size: 16px; font-weight: 600; color: var(--muted); }
-.week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; align-items: start; }
-.wday { display: flex; flex-direction: column; gap: 10px; padding: 12px 10px; border-radius: 22px; background: rgba(255, 255, 255, .45); border: 2px solid transparent; }
+.week-list { display: flex; flex-direction: column; gap: 10px; }
+.wday { display: flex; align-items: center; gap: 16px; padding: 10px 12px 10px 20px; border-radius: 22px; background: rgba(255, 255, 255, .45); border: 2px solid transparent; }
 .wday.today { background: rgba(255, 106, 61, .08); border-color: var(--accent); }
-.wday > b { font-size: 17px; font-weight: 800; color: var(--ink-2); }
-.wday.today > b { color: var(--accent-ink); }
-.wcard { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px; border-radius: 18px; background: #fff; box-shadow: var(--shadow); text-align: center; }
-.wcard-name { font-size: 15px; font-weight: 700; line-height: 1.25; }
-.wadd { display: grid; place-items: center; height: 72px; border-radius: 18px; border: 2px dashed #C9CEC9; }
-.wday-warn { font-size: 13px; font-weight: 700; color: var(--warn-ink); }
+.wday-name { width: 150px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; }
+.wday-name b { font-size: 19px; font-weight: 800; color: var(--ink-2); }
+.wday.today .wday-name b { color: var(--accent-ink); }
+.wday-name small { font-size: 14px; font-weight: 700; color: var(--accent-ink); }
+.wday-name small.wday-warn { color: var(--warn-ink); }
+.wday-dishes { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.wcard { display: flex; align-items: center; gap: 14px; min-height: 80px; padding: 10px 16px 10px 10px; border-radius: 18px; background: #fff; box-shadow: var(--shadow); text-align: left; }
+.wcard-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wcard-name { font-size: 17px; font-weight: 700; line-height: 1.25; }
+.wadd { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 80px; border-radius: 18px; border: 2px dashed #C9CEC9; font-size: 16px; font-weight: 700; color: var(--muted); }
 .loose { display: flex; flex-wrap: wrap; gap: 10px; }
 .loose-chip { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px 0 8px; border-radius: 16px; background: #fff; font-size: 16px; font-weight: 700; box-shadow: var(--shadow); }
 .days-dish { display: flex; align-items: center; gap: 14px; }

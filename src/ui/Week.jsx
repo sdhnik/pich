@@ -77,9 +77,11 @@ export function Week({ cards, nutrition = new Map(), onDays, onBack }) {
 
   const Mini = ({ c }) => (
     <button class="wcard" onClick={() => setEdit(c)}>
-      <Dish dish={c} size={64} img={48} class="soft" />
-      <span class="wcard-name">{c.name}</span>
-      {kcalLabel(nutrition.get(c.key)) && <span class="kcal">{kcalLabel(nutrition.get(c.key))}</span>}
+      <Dish dish={c} size={60} img={44} class="soft" />
+      <span class="wcard-text">
+        <span class="wcard-name">{c.name}{c.stage ? ` · ${c.stage.toLowerCase()}` : ''}</span>
+        {kcalLabel(nutrition.get(c.key)) && <span class="kcal">{kcalLabel(nutrition.get(c.key))}</span>}
+      </span>
     </button>
   );
 
@@ -94,17 +96,22 @@ export function Week({ cards, nutrition = new Map(), onDays, onBack }) {
           </div>
         </header>
 
-        <div class="week-grid">
+        <div class="week-list">
           {week.map(({ day, cards: list }) => (
             <div key={day} class={`wday ${day === today ? 'today' : ''}`}>
-              <b>{DAY_SHORT[day]}{day === today ? ' · сьогодні' : ''}</b>
-              {list.map((c) => <Mini key={c.key} c={c} />)}
-              {list.length > 2 && <span class="wday-warn">Більше двох: на екрані дня будуть усі</span>}
-              {list.length < 2 && (
-                <button class="wadd" onClick={() => setAdd(day)} aria-label={`Додати страву: ${DAY_FULL[day].toLowerCase()}`}>
-                  <Ico name="plus" size={24} color="#5B605C" width={2} />
-                </button>
-              )}
+              <span class="wday-name">
+                <b>{DAY_FULL[day]}</b>
+                {day === today && <small>сьогодні</small>}
+                {list.length > 2 && <small class="wday-warn">більше двох страв</small>}
+              </span>
+              <div class="wday-dishes">
+                {list.map((c) => <Mini key={c.key} c={c} />)}
+                {list.length < 2 && (
+                  <button class="wadd" onClick={() => setAdd(day)} aria-label={`Додати страву: ${DAY_FULL[day].toLowerCase()}`}>
+                    <Ico name="plus" size={24} color="#5B605C" width={2} /> Додати страву
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
