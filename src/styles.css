@@ -121,6 +121,44 @@ img { display: block; object-fit: contain; }
 .empty { align-self: center; max-width: 640px; margin-top: 40px; padding: 32px; border-radius: 24px; background: #fff; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; text-align: center; }
 .empty b { font-size: 24px; font-weight: 800; }
 .empty p { font-size: 17px; color: var(--ink-2); }
+.lib-actions { display: flex; align-items: center; gap: 12px; }
+.lib-section h3 { font-size: 19px; font-weight: 800; color: var(--ink-2); }
+/* ---------- Страви дня ---------- */
+.today-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.today-head h2 { font-size: 24px; font-weight: 800; }
+.today-head span { font-size: 17px; font-weight: 700; color: var(--ink-2); }
+.today-row { display: flex; gap: 24px; }
+.tcard { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 26px 24px 24px; background: #fff; border-radius: 28px; border: 3px solid transparent; box-shadow: var(--shadow); text-align: center; transition: border-color .15s ease; }
+.tcard.on { border-color: var(--accent); }
+.tcard-num { position: absolute; top: 16px; left: 16px; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 20px; font-weight: 800; display: grid; place-items: center; }
+.tcard-slot { font-size: 15px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; }
+.tcard-name { font-size: 24px; font-weight: 800; line-height: 1.2; }
+.tcard-kcal { font-size: 17px; font-weight: 600; color: var(--ink-2); }
+.tcard .maybe-out { font-size: 16px; }
+.today-empty { padding: 32px; border-radius: 24px; background: rgba(255, 255, 255, .7); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.today-empty b { font-size: 22px; font-weight: 800; }
+.today-empty p { font-size: 17px; color: var(--ink-2); }
+.today-more { display: flex; justify-content: center; }
+.dialog.other { width: 1000px; height: 86vh; }
+.other-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 22px; padding: 4px 4px 8px; }
+/* ---------- Тиждень ---------- */
+.week { padding: 0; }
+.week-head { display: flex; align-items: center; gap: 16px; }
+.week-head h1 { font-size: 28px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+.week-head span { font-size: 16px; font-weight: 600; color: var(--muted); }
+.week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.wday { display: flex; flex-direction: column; gap: 10px; padding: 12px 10px; border-radius: 22px; background: rgba(255, 255, 255, .45); border: 2px solid transparent; }
+.wday.today { background: rgba(255, 106, 61, .08); border-color: var(--accent); }
+.wday > b { font-size: 17px; font-weight: 800; color: var(--ink-2); }
+.wday.today > b { color: var(--accent-ink); }
+.wcard { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px; border-radius: 18px; background: #fff; box-shadow: var(--shadow); text-align: center; }
+.wcard-name { font-size: 15px; font-weight: 700; line-height: 1.25; }
+.wadd { display: grid; place-items: center; height: 72px; border-radius: 18px; border: 2px dashed #C9CEC9; }
+.wday-warn { font-size: 13px; font-weight: 700; color: var(--warn-ink); }
+.loose { display: flex; flex-wrap: wrap; gap: 10px; }
+.loose-chip { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px 0 8px; border-radius: 16px; background: #fff; font-size: 16px; font-weight: 700; box-shadow: var(--shadow); }
+.days-dish { display: flex; align-items: center; gap: 14px; }
+.days-dish b { font-size: 19px; font-weight: 800; }
 .lib-section { display: flex; flex-direction: column; gap: 14px; }
 .lib-section h2 { font-size: 22px; font-weight: 800; }
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 16px; }
@@ -130,9 +168,6 @@ img { display: block; object-fit: contain; }
 .rcard-name { font-size: 17px; font-weight: 700; line-height: 1.25; }
 .maybe-out { font-size: 14px; font-weight: 700; line-height: 1.25; color: var(--warn-ink); text-align: center; }
 .maybe-out svg { vertical-align: -2px; margin-right: 4px; }
-.set-icons { display: flex; justify-content: center; }
-.set-icons > * + * { margin-left: -14px; box-shadow: 0 0 0 3px #fff; }
-.set-icons.left { justify-content: flex-start; }
 .field .day-chips { display: flex; gap: 8px; margin-top: 8px; }
 .day-chip { display: grid; place-items: center; width: 56px; height: 52px; border-radius: 14px; background: var(--soft); color: var(--ink); font-size: 17px; font-weight: 700; }
 .day-chip.on { background: var(--accent); color: #fff; font-weight: 800; }

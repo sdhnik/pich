@@ -6,12 +6,14 @@ import { legacyConnection, migrate } from '../migrate.js';
 import { buildLibrary } from '../core/recipes.js';
 import { planLinks, applyLinks } from '../core/link.js';
 import { outOfStock, todayISO } from '../core/stock.js';
-import { mergeSets, makeSet, editSet, removeSet } from '../core/sets.js';
+import { mergeSets } from '../core/sets.js';
+import { applyDays, foldSets, setDishDays } from '../core/today.js';
 import { seedRows } from '../core/seed.js';
 import * as S from '../core/session.js';
 import { startAlarm, stopAlarm } from '../alarm.js';
 import { keepAwake } from '../wakelock.js';
 import { Library } from './Library.jsx';
+import { Week } from './Week.jsx';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
 import { Finish } from './Finish.jsx';
@@ -97,9 +99,10 @@ export function App() {
         // Відправлене вже в таблиці: кладемо його в локальну копію, щоб не зникло до наступного читання.
         const links = sent.filter((o) => o.kind === 'link').map((o) => o.data);
         const sets = sent.filter((o) => o.kind === 'set').map((o) => o.data);
-        if (rowsRef.current && (links.length || sets.length)) {
+        const days = sent.filter((o) => o.kind === 'days').map((o) => o.data);
+        if (rowsRef.current && (links.length || sets.length || days.length)) {
           const r = rowsRef.current;
-          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets) };
+          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days) };
           rowsRef.current = next;
           setRows(next);
           await setMeta('rows', next);
@@ -134,6 +137,14 @@ export function App() {
       const queued = new Set(outboxRef.current.filter((o) => o.kind === 'link').map((o) => o.data.name.toLowerCase()));
       const auto = planLinks(data.ingredients, data.products).auto.filter((l) => !queued.has(l.name.toLowerCase()));
       if (auto.length) { await enqueue(auto.map((data) => ({ kind: 'link', data }))); flush(); }
+      // Наборів більше немає: їхні дні один раз переходять у дні страв, набори — видалені.
+      const queuedSets = new Set(outboxRef.current.filter((o) => o.kind === 'set').map((o) => o.data.id));
+      const liveSets = (data.sets || []).filter((x) => !queuedSets.has(x.id));
+      if (liveSets.length) {
+        const fold = foldSets(liveSets, buildLibrary(data), data.recipes);
+        await enqueue([...fold.days.map((d) => ({ kind: 'days', data: d })), ...fold.drop.map((d) => ({ kind: 'set', data: d }))]);
+        flush();
+      }
       return true;
     } catch (e) {
       const auth = e instanceof AuthNeeded;
@@ -181,13 +192,13 @@ export function App() {
   }
   const act = (fn, ...args) => setSession((s) => fn(s, ...args));
 
-  // Рядки таблиці + ще не відправлені зміни: зв'язки продуктів і набори видно одразу.
+  // Рядки таблиці + ще не відправлені зміни: зв'язки продуктів, набори й дні страв видно одразу.
   const pending = (kind) => outbox.filter((o) => o.kind === kind).map((o) => o.data);
   const view = useMemo(() => {
     if (!rows) return null;
     const links = pending('link');
     const ingredients = applyLinks(rows.ingredients || [], links.concat(planLinks(applyLinks(rows.ingredients || [], links), rows.products || []).auto));
-    return { ...rows, ingredients, sets: mergeSets(rows.sets || [], pending('set')) };
+    return { ...rows, ingredients, sets: mergeSets(rows.sets || [], pending('set')), recipes: applyDays(rows.recipes || [], pending('days')) };
   }, [rows, outbox]);
   const cards = useMemo(() => (view ? buildLibrary(view) : []), [view]);
   // Калорії кожної страви з етикеток Комори (на одну порцію, без «за бажанням»).
@@ -201,10 +212,19 @@ export function App() {
   const maybeOut = useMemo(() => (rows && !rows.demo ? outOfStock(rows.products, rows.events, today) : new Set()), [rows, today]);
   const linksAsk = useMemo(() => (view && !rows.demo && (rows.products || []).length ? planLinks(view.ingredients, rows.products).ask : []), [view]);
 
-  // Набори
-  const saveSet = (draft) => enqueue([{ kind: 'set', data: makeSet(draft) }]).then(() => flush());
-  const changeSet = (set, patch) => enqueue([{ kind: 'set', data: editSet(set, patch) }]).then(() => flush());
-  const dropSet = (set) => enqueue([{ kind: 'set', data: removeSet(set) }]).then(() => flush());
+  // Дні страв (екран «Тиждень»). На прикладах — лише в копії на планшеті, у таблицю не йде.
+  async function changeDays(card, days) {
+    const op = setDishDays(view?.recipes || [], card, days);
+    if (rowsRef.current?.demo) {
+      const next = { ...rowsRef.current, recipes: applyDays(rowsRef.current.recipes || [], [op]) };
+      rowsRef.current = next;
+      setRows(next);
+      await setMeta('rows', next);
+      return;
+    }
+    await enqueue([{ kind: 'days', data: op }]);
+    flush();
+  }
 
   // Зв'язки продуктів, вибрані вручну
   const saveLinks = (links) => enqueue(links.map((data) => ({ kind: 'link', data }))).then(() => flush());
@@ -224,8 +244,8 @@ export function App() {
   const ring = session && session.phase !== 'finish' ? S.ringing(session, now) : null;
   useEffect(() => { if (ring) startAlarm(); else stopAlarm(); }, [ring?.id]);
 
-  function startCooking(dishes, setId = '') {
-    setSession(S.newSession(dishes.slice(0, S.MAX_DISHES), Date.now(), setId));
+  function startCooking(dishes) {
+    setSession(S.newSession(dishes.slice(0, S.MAX_DISHES), Date.now()));
     setScreen('products');
   }
 
@@ -313,11 +333,12 @@ export function App() {
     const logged = session.logged || [];
     const log = !logged.length ? null : outbox.some((o) => o.kind === 'cooklog' && logged.includes(o.data.id)) ? 'pending' : 'sent';
     body = <Finish s={session} log={log} onDone={finishDone} />;
+  } else if (screen === 'week') {
+    body = <Week cards={cards} nutrition={nutrition} onDays={changeDays} onBack={() => setScreen('library')} />;
   } else {
     body = (
       <Library
         cards={cards}
-        sets={view?.sets || []}
         unsent={connected && pushError ? { count: outbox.length, error: pushError } : null}
         maybeOut={maybeOut}
         linksAsk={connected ? linksAsk.filter((a) => a.candidates.length).length : 0}
@@ -336,9 +357,7 @@ export function App() {
         onSync={() => setSyncOpen(true)}
         onLinks={() => setLinksOpen(true)}
         onDemo={useDemo}
-        onSaveSet={saveSet}
-        onEditSet={changeSet}
-        onDeleteSet={dropSet}
+        onWeek={() => setScreen('week')}
       />
     );
   }

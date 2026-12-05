@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks';
-import { librarySections, isUsual, usualLabel } from '../core/recipes.js';
+import { librarySections } from '../core/recipes.js';
 import * as S from '../core/session.js';
-import { setCards, setFor, daysOf, defaultSetName, DAY_SHORT, WEEK } from '../core/sets.js';
-import { Dish, Ico, Logo, Dialog, useLongPress } from './components.jsx';
+import { todayCards, slotLabel } from '../core/today.js';
+import { Dish, Ico, Logo, Dialog } from './components.jsx';
 import { kcalLabel } from '../core/nutrition.js';
 import { GoogleButton } from './GoogleButton.jsx';
 
@@ -45,80 +45,78 @@ function continueText(s, now) {
 /** Продукти страви, яких за Коморою може не бути вдома. */
 const outNames = (card, maybeOut) => [...new Set(card.ingredients.filter((x) => x.productId && maybeOut.has(x.productId)).map((x) => x.name))];
 
-function SetCard({ item, on, today, onTap, onLong }) {
-  const press = useLongPress(onLong, onTap);
-  const { set, cards } = item;
+/** Велика картка страви дня. */
+function TodayCard({ c, idx, nutrition, maybeOut, extra, onPick }) {
+  const out = outNames(c, maybeOut);
+  const kcal = kcalLabel(nutrition.get(c.key));
   return (
-    <button class={`rcard set ${on ? 'on' : ''}`} aria-pressed={on} aria-label={`Набір «${set.name}». Довгий тап — змінити`} {...press}>
-      <span class="set-icons">
-        {cards.map((c) => <Dish key={c.key} dish={c} size={64} img={46} class="soft" />)}
-      </span>
-      <span class="rcard-name">{set.name}</span>
-      {item.usual && <span class="usual">{usualLabel(today)}</span>}
+    <button class={`tcard ${idx >= 0 ? 'on' : ''}`} aria-pressed={idx >= 0} onClick={onPick}>
+      {idx >= 0 && <span class="tcard-num">{idx + 1}</span>}
+      <span class="tcard-slot">{extra ? 'Інша страва' : slotLabel(c)}</span>
+      <Dish dish={c} size={184} img={144} class="soft" />
+      <span class="tcard-name">{c.name}</span>
+      {c.stage && <span class="pill">{c.stage}</span>}
+      {kcal && <span class="tcard-kcal">{kcal}</span>}
+      {out.length > 0 && (
+        <span class="maybe-out"><Ico name="warn" size={16} color="#8A5A00" width={2.4} />Може не бути: {out.join(', ').toLowerCase()}</span>
+      )}
     </button>
   );
 }
 
-function SetDialog({ title, set, cards, onSave, onDelete, onClose }) {
-  const [name, setName] = useState(set ? set.name : defaultSetName(cards));
-  const [days, setDays] = useState(set ? daysOf(set) : []);
-  const [del, setDel] = useState(false);
-  const toggle = (d) => setDays((cur) => (cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d]));
-  if (del) {
-    return (
-      <Dialog title="Видалити набір?" labelId="setdel-h">
-        <p class="dialog-text">Набір «{set.name}» зникне. Самі рецепти лишаться.</p>
-        <div class="dialog-row">
-          <button class="btn soft" onClick={() => setDel(false)}>Скасувати</button>
-          <button class="btn danger" onClick={() => { onDelete(set); onClose(); }}>Видалити</button>
-        </div>
-      </Dialog>
-    );
-  }
+/** Усі страви, щоб узяти іншу замість запланованої. Вибір той самий, що й на головному екрані. */
+function OtherDialog({ cards, sel, nutrition, onPick, onClose }) {
+  const sections = librarySections(cards, new Date());
   return (
-    <Dialog title={title} labelId="set-h" width={600}>
-      <span class="set-icons left">
-        {cards.map((c) => <Dish key={c.key} dish={c} size={52} img={38} class="soft" />)}
-      </span>
-      <label class="field">Назва
-        <input value={name} maxLength={60} onInput={(e) => setName(e.currentTarget.value)} />
-      </label>
-      <div class="field">Зазвичай готую
-        <div class="day-chips" role="group" aria-label="Дні тижня">
-          {WEEK.map((d) => (
-            <button key={d} class={`day-chip ${days.includes(d) ? 'on' : ''}`} aria-pressed={days.includes(d)} onClick={() => toggle(d)}>{DAY_SHORT[d]}</button>
+    <div class="scrim">
+      <div class="dialog other" role="dialog" aria-modal="true" aria-labelledby="other-h">
+        <div class="dialog-top">
+          <h2 id="other-h">Інша страва</h2>
+          <button class="btn accent" onClick={onClose}>Готово</button>
+        </div>
+        <div class="other-scroll">
+          {sections.map((s) => (
+            <section class="lib-section" key={s.id}>
+              <h3>{s.title}</h3>
+              <div class="lib-grid">
+                {s.items.map((c) => {
+                  const idx = sel.indexOf(c.key);
+                  return (
+                    <button key={c.key} class={`rcard ${idx >= 0 ? 'on' : ''}`} aria-pressed={idx >= 0} onClick={() => onPick(c.key)}>
+                      {idx >= 0 && <span class="rcard-num">{idx + 1}</span>}
+                      <Dish dish={c} size={72} img={54} class="soft" />
+                      <span class="rcard-name">{c.name}</span>
+                      {c.stage && <span class="pill">{c.stage}</span>}
+                      {kcalLabel(nutrition.get(c.key)) && <span class="kcal">{kcalLabel(nutrition.get(c.key))}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
           ))}
         </div>
       </div>
-      <div class="dialog-row">
-        {set && <button class="btn ghost-danger" onClick={() => setDel(true)}>Видалити</button>}
-        <button class="btn soft" onClick={onClose}>Скасувати</button>
-        <button class="btn accent" disabled={!name.trim()} onClick={() => { onSave(name, days); onClose(); }}>Зберегти</button>
-      </div>
-    </Dialog>
+    </div>
   );
 }
 
-export function Library({ unsent, cards, sets, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onSaveSet, onEditSet, onDeleteSet }) {
+export function Library({ unsent, cards, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
-  const [setDlg, setSetDlg] = useState(null); // { mode: 'new' } | { mode: 'edit', set }
+  const [other, setOther] = useState(false);
   const today = new Date();
-  const sections = librarySections(cards, today);
-  const setList = setCards(sets, cards, today);
+  const planned = todayCards(cards, today);
   const byKey = new Map(cards.map((c) => [c.key, c]));
   const picked = sel.map((k) => byKey.get(k)).filter(Boolean);
-  const pickedSet = setFor(sets, picked.map((c) => c.key));
+  // Узяте з «Інша страва» стає в ряд поруч із запланованими.
+  const extra = picked.filter((c) => !planned.includes(c));
+  const row = planned.concat(extra);
 
   const pick = (key) => setSel((cur) => (cur.includes(key) ? cur.filter((x) => x !== key) : cur.length < S.MAX_DISHES ? [...cur, key] : cur));
-  const pickSet = (item) => {
-    const keys = item.cards.map((c) => c.key);
-    setSel((cur) => (cur.join() === keys.join() ? [] : keys));
-  };
   const cook = () => {
     if (!picked.length) return;
     if (session) { setConfirm('replace'); return; }
-    onCook(picked, pickedSet?.id || '');
+    onCook(picked);
   };
 
   const bad = sync.status === 'error' || sync.status === 'auth';
@@ -136,9 +134,12 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, nutrition = n
               <span>{dayLabel(new Date())}</span>
             </div>
           </div>
+          <span class="lib-actions">
+          <button class="btn idle mid" onClick={onWeek}><Ico name="calendar" size={22} color="#3C423E" width={2} /> Тиждень</button>
           <button class={`icon-btn ${sync.status === 'busy' ? 'spin' : ''}`} onClick={onSync} aria-label="Синхронізація" title={sync.error || 'Синхронізація'}>
             <Ico name={sync.status === 'busy' ? 'refresh' : syncIcon} size={30} width={2} color={syncColor} />
           </button>
+          </span>
         </header>
 
         {session && (
@@ -211,47 +212,36 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, nutrition = n
           </div>
         )}
 
-        {setList.length > 0 && (
+        {cards.length > 0 && (
           <section class="lib-section">
-            <h2>Набори</h2>
-            <div class="lib-grid">
-              {setList.map((item) => (
-                <SetCard
-                  key={item.set.id}
-                  item={item}
-                  today={today}
-                  on={sel.length > 0 && sel.join() === item.cards.map((c) => c.key).join()}
-                  onTap={() => pickSet(item)}
-                  onLong={() => setSetDlg({ mode: 'edit', set: item.set, cards: item.cards })}
-                />
-              ))}
+            <div class="today-head">
+              <h2>Сьогодні</h2>
+              {(() => {
+                const sum = row.map((c) => nutrition.get(c.key)).filter((n) => n && n.kcal > 0);
+                if (!sum.length || sum.length < row.length) return null;
+                const kcal = sum.reduce((a, n) => a + n.kcal, 0);
+                const prot = sum.reduce((a, n) => a + (n.protein || 0), 0);
+                return <span>Разом ≈ {Math.round(kcal / 10) * 10} ккал · {Math.round(prot)} г білка</span>;
+              })()}
+            </div>
+            {row.length > 0 ? (
+              <div class="today-row">
+                {row.map((c) => (
+                  <TodayCard key={c.key} c={c} idx={sel.indexOf(c.key)} nutrition={nutrition} maybeOut={maybeOut} extra={!planned.includes(c)} onPick={() => pick(c.key)} />
+                ))}
+              </div>
+            ) : (
+              <div class="today-empty">
+                <b>На сьогодні страв не заплановано</b>
+                <p>Оберіть страву на сьогодні або розкладіть страви по днях у «Тижні».</p>
+                <button class="btn soft" onClick={onWeek}><Ico name="calendar" size={22} color="#3C423E" width={2} /> Тиждень</button>
+              </div>
+            )}
+            <div class="today-more">
+              <button class="btn idle mid" onClick={() => setOther(true)}><Ico name="swap" size={22} color="#3C423E" width={2} /> Інша страва</button>
             </div>
           </section>
         )}
-
-        {sections.map((s) => (
-          <section class="lib-section" key={s.id}>
-            <h2>{s.title}</h2>
-            <div class="lib-grid">
-              {s.items.map((c) => {
-                const idx = sel.indexOf(c.key);
-                return (
-                  <button key={c.key} class={`rcard ${idx >= 0 ? 'on' : ''}`} aria-pressed={idx >= 0} onClick={() => pick(c.key)}>
-                    {idx >= 0 && <span class="rcard-num">{idx + 1}</span>}
-                    <Dish dish={c} size={72} img={54} class="soft" />
-                    <span class="rcard-name">{c.name}</span>
-                    {c.stage && <span class="pill">{c.stage}</span>}
-                    {isUsual(c, today) && <span class="usual">{usualLabel(today)}</span>}
-                    {kcalLabel(nutrition.get(c.key)) && <span class="kcal">{kcalLabel(nutrition.get(c.key))}</span>}
-                    {outNames(c, maybeOut).length > 0 && (
-                      <span class="maybe-out"><Ico name="warn" size={15} color="#8A5A00" width={2.4} />Може не бути: {outNames(c, maybeOut).join(', ').toLowerCase()}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        ))}
       </div>
 
       {picked.length > 0 && (
@@ -264,34 +254,20 @@ export function Library({ unsent, cards, sets, maybeOut, linksAsk, nutrition = n
               </span>
             ))}
           </span>
-          <span class="selbar-count">{pickedSet ? `Набір «${pickedSet.name}»` : `${picked.length} ${S.plural(picked.length, ['страва', 'страви', 'страв'])}`}</span>
-          {picked.length === S.MAX_DISHES && !pickedSet && connected && !demo && (
-            <button class="btn soft small" onClick={() => setSetDlg({ mode: 'new', cards: picked })}><Ico name="bookmark" size={20} color="#3C423E" /> Зберегти набір</button>
-          )}
+          <span class="selbar-count">{`${picked.length} ${S.plural(picked.length, ['страва', 'страви', 'страв'])}`}</span>
           <button class="round-btn" onClick={() => setSel([])} aria-label="Скинути вибір"><Ico name="close" size={20} color="#5B605C" width={2.2} /></button>
           <button class="btn accent pill-btn" onClick={cook}>Готувати <Ico name="arrow" size={22} color="#FFFFFF" /></button>
         </div>
       )}
 
-      {setDlg && (
-        <SetDialog
-          title={setDlg.mode === 'new' ? 'Новий набір' : 'Набір'}
-          set={setDlg.set}
-          cards={setDlg.cards}
-          onSave={(name, days) => (setDlg.mode === 'new'
-            ? onSaveSet({ name, keys: setDlg.cards.map((c) => c.key), days })
-            : onEditSet(setDlg.set, { name, days }))}
-          onDelete={onDeleteSet}
-          onClose={() => setSetDlg(null)}
-        />
-      )}
+      {other && <OtherDialog cards={cards} sel={sel} nutrition={nutrition} onPick={pick} onClose={() => setOther(false)} />}
 
       {confirm === 'replace' && (
         <Dialog title="Почати нове готування?" labelId="replace-h">
           <p class="dialog-text">Незавершене готування «{session.title}» буде скинуто разом з його таймерами.</p>
           <div class="dialog-row">
             <button class="btn soft" onClick={() => setConfirm(null)}>Скасувати</button>
-            <button class="btn accent" onClick={() => { setConfirm(null); onCook(picked, pickedSet?.id || ''); }}>Почати нове</button>
+            <button class="btn accent" onClick={() => { setConfirm(null); onCook(picked); }}>Почати нове</button>
           </div>
         </Dialog>
       )}

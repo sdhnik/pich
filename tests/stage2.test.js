@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { buildLibrary } from '../src/core/recipes.js';
 import { planLinks, applyLinks, matchScore, NONE } from '../src/core/link.js';
 import { outOfStock } from '../src/core/stock.js';
-import { makeSet, editSet, removeSet, mergeSets, setCards, setFor, itemsOf } from '../src/core/sets.js';
+import { removeSet, mergeSets } from '../src/core/sets.js';
 import * as S from '../src/core/session.js';
 
 const PRODUCTS = [
@@ -114,26 +114,12 @@ describe('Продукти: запаси й «Немає вдома»', () => {
 });
 
 describe('Набори', () => {
-  const keys = [card('a').key, card('b').key];
-  it('створення, перейменування, видалення й злиття з таблицею', () => {
-    const set = makeSet({ name: ' Ранок ', keys: [...keys, 'зайва'], days: [3, 1] }, new Date('2026-12-01T10:00:00Z'));
-    expect(set).toMatchObject({ name: 'Ранок', days: 'пн,ср' });
-    expect(itemsOf(set)).toEqual(keys);
-    const renamed = editSet(set, { name: 'Будні' }, new Date('2026-12-02T10:00:00Z'));
+  it('злиття з таблицею: новіша зміна перемагає, видалені зникають', () => {
+    const set = { id: 's1', name: 'Ранок', items: 'a/;b/', days: 'пн', updatedAt: '2026-12-01T10:00:00.000Z' };
+    const renamed = { ...set, name: 'Будні', updatedAt: '2026-12-02T10:00:00.000Z' };
     expect(mergeSets([set], [renamed])).toEqual([renamed]);
-    expect(mergeSets([renamed], [set])).toEqual([renamed]); // старіша зміна не перемагає
+    expect(mergeSets([renamed], [set])).toEqual([renamed]);
     expect(mergeSets([set], [removeSet(set, new Date('2026-12-03T10:00:00Z'))])).toEqual([]);
-  });
-
-  it('у бібліотеці: спершу ті, що зазвичай сьогодні; без страв — сховані', () => {
-    const mon = new Date(2026, 10, 30); // понеділок
-    const s1 = makeSet({ name: 'Перший', keys }, new Date('2026-12-01T10:00:00Z'));
-    const s2 = makeSet({ name: 'Понеділок', keys: [keys[1]], days: [1] }, new Date('2026-12-02T10:00:00Z'));
-    const gone = makeSet({ name: 'Нема страв', keys: ['x/'] });
-    const list = setCards([s1, s2, gone], lib, mon);
-    expect(list.map((x) => x.set.name)).toEqual(['Понеділок', 'Перший']);
-    expect(setFor([s1, s2], keys)).toBe(s1);
-    expect(setFor([s1, s2], [...keys].reverse())).toBe(null);
   });
 });
 

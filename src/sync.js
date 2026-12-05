@@ -23,7 +23,7 @@ export async function pullRecipes(h) {
 }
 
 /**
- * Черга змін → таблиця. outbox: [{ kind: 'cooklog' | 'set' | 'link', data }].
+ * Черга змін → таблиця. outbox: [{ kind: 'cooklog' | 'set' | 'link' | 'days', data }].
  * Зміни переходять у чергу ядра (вона живе в базі й переживає перезапуск), потім відправляються.
  * Кидає помилку, якщо відправити не вдалося, — тоді вони чекають у черзі ядра.
  */
@@ -31,6 +31,7 @@ export async function pushOutbox(h, outbox) {
   for (const o of outbox) {
     if (o.kind === 'cooklog') await h.append('cooklog', o.data);
     else if (o.kind === 'set') await h.upsert('sets', o.data);
+    else if (o.kind === 'days') await h.patch('recipes', { id: o.data.recipeId }, { days: o.data.days });
     else if (o.kind === 'link') await h.patch('ingredients', { name: o.data.name }, { productId: o.data.productId });
   }
   const st = await h.status();
