@@ -69,8 +69,10 @@ export function ingredientGrams(ing, product) {
   if (fromNote !== undefined) return { grams: fromNote, how: 'note' };
   const n = amount(qty) ?? (qty && /^[а-яіїєґ]/.test(qty) ? 1 : undefined); // «жменя» = 1 жменя
   const unit = qty.replace(/^[~≈]?\s*[\d.,\s½¼¾⅓⅔/–—-]*/, '').trim();
-  if (n !== undefined && /^шт/.test(unit || 'шт')) {
-    const piece = num(product?.gramsPerPiece);
+  const piece = num(product?.gramsPerPiece);
+  // «1 чашка» кави = одна капсула, якщо в Коморі є вага штуки; інакше чашка — це 250 мл.
+  if (n !== undefined && /^чашк/.test(unit)) return { grams: n * (piece > 0 ? piece : 250), how: piece > 0 ? 'piece' : 'measure' };
+  if (n !== undefined && /^(шт|капсул|пакетик|кубик|скибк|упаков|банк|пляшк)/.test(unit || 'шт')) {
     if (piece > 0) return { grams: n * piece, how: 'piece' };
     // Поштучний товар у Коморі без ваги штуки, або кількість без одиниць («2») — не вгадуємо.
     return { grams: null, problem: 'piece' };

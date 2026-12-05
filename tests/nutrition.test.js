@@ -44,6 +44,12 @@ describe('грами з кількості', () => {
     expect(g('жменя', P.passata)).toBe(30);
     expect(g('дрібка', P.passata)).toBe(0);
   });
+  it('капсули й чашка кави — штуками з Комори', () => {
+    const coffee = { id: 'coffee', name: 'Кава в капсулах', gramsPerPiece: '5.5' };
+    expect(g('1 чашка', coffee)).toBe(5.5);
+    expect(g('2 капсули', coffee)).toBe(11);
+    expect(g('1 чашка', P.passata)).toBe(250);
+  });
   it('незрозуміле — проблема qty', () => {
     expect(ingredientGrams({ qty: 'порція' }, P.passata)).toEqual({ grams: null, problem: 'qty' });
     expect(ingredientGrams({ qty: '' }, P.passata)).toEqual({ grams: null, problem: 'qty' });
