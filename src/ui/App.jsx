@@ -59,6 +59,8 @@ export function App() {
       setReady(true);
       // Комора на цьому пристрої вже ввійшла й знайшла таблицю — Піч бачить її одразу.
       if (acc.sheetId) runSync();
+      // Токен Google живе годину: перший дотик після паузи сам продовжує вхід, без кнопки «Увійти».
+      hospoda.keepSignedIn(() => runSync());
       legacyConnection().then(setLegacy);
     })();
   }, []);
