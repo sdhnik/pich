@@ -124,14 +124,22 @@ export function Week({ cards, nutrition = new Map(), onDays, onBack }) {
               <span class={`chev ${open ? 'up' : ''}`}><Ico name="chevron" size={22} color="#3C423E" width={2.2} /></span>
               {!open && <span class="loose-peek">{loose.slice(0, 6).map((c) => <Dish key={c.key} dish={c} size={36} img={26} class="soft" />)}{loose.length > 6 && <small>+{loose.length - 6}</small>}</span>}
             </button>
-            {open && <div class="loose">
-              {loose.map((c) => (
-                <button key={c.key} class="loose-chip" onClick={() => setEdit(c)}>
-                  <Dish dish={c} size={36} img={26} class="soft" />
-                  {c.name}{c.stage ? ` · ${c.stage.toLowerCase()}` : ''}
-                </button>
-              ))}
-            </div>}
+            {open && CATEGORIES.map((cat) => {
+              const items = loose.filter((c) => c.category === cat.id);
+              return items.length > 0 && (
+                <div class="loose-group" key={cat.id}>
+                  <h3>{cat.title} · {items.length}</h3>
+                  <div class="loose">
+                    {items.map((c) => (
+                      <button key={c.key} class="loose-chip" onClick={() => setEdit(c)}>
+                        <Dish dish={c} size={36} img={26} class="soft" />
+                        {c.name}{c.stage ? ` · ${c.stage.toLowerCase()}` : ''}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
           </section>
         )}
       </div>
