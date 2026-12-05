@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { parseRecipesMd, parseIngredient, parseDuration, importDishes } from '../src/core/markdown.js';
+import { parseRecipesMd, parseIngredient, parseDuration, importDishes, keepFromOld } from '../src/core/markdown.js';
 import { buildLibrary } from '../src/core/recipes.js';
 
 const sample = readFileSync(new URL('./fixtures/zrazky.md', import.meta.url), 'utf8');
@@ -75,5 +75,22 @@ describe('Markdown-імпорт', () => {
     expect(g.table(id, 'steps').filter((r) => r.recipeId === 'shakshuka')).toHaveLength(9);
     expect(g.table(id, 'steps').filter((r) => r.recipeId === 'other')).toHaveLength(1);
     expect(g.table(id, 'ingredients')).toHaveLength(14 + 13);
+  });
+
+  it('переімпорт без днів лишає дні, оцінку й зв\'язки з Коморою', () => {
+    const { dishes } = parseRecipesMd(sample);
+    const old = {
+      recipes: [{ id: 'shakshuka', days: 'пн,чт', rating: '5' }],
+      ingredients: [{ recipeId: 'shakshuka', name: 'яйця', productId: 'p-eggs' }, { recipeId: 'other', name: 'Цибуля', productId: 'p-x' }],
+    };
+    const md = dishes.map((d) => (d.recipe.id === 'shakshuka' ? { ...d, recipe: { ...d.recipe, days: '' } } : d));
+    const [sh, lentil] = keepFromOld(md, old);
+    expect(sh.recipe.days).toBe('пн,чт');
+    expect(sh.recipe.rating).toBe('5');
+    expect(sh.ingredients.find((r) => r.name === 'Яйця').productId).toBe('p-eggs');
+    expect(sh.ingredients.find((r) => r.name === 'Цибуля').productId).toBe('');
+    expect(lentil).toBe(md[1]);
+    const explicit = keepFromOld(dishes, old)[0];
+    expect(explicit.recipe.days).toBe('пн');
   });
 });

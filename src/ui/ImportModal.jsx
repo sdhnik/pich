@@ -37,7 +37,7 @@ export function ImportModal({ existing = [], onImport, onClose }) {
           <h2 id="imp-h">Імпорт рецептів</h2>
           <button class="icon-btn soft" onClick={onClose} aria-label="Закрити"><Ico name="close" size={20} color="#3C423E" /></button>
         </div>
-        <p class="muted">Вставте Markdown або виберіть файли .md. Страва з тим самим id замінюється разом з продуктами й кроками.</p>
+        <p class="muted">Вставте Markdown або виберіть файли .md. Страва з тим самим id замінюється разом з продуктами й кроками; її дні, оцінка й зв'язки з Коморою лишаються, якщо в тексті їх немає.</p>
         <textarea class="md-input" value={text} onInput={(e) => { setText(e.currentTarget.value); setState({ busy: false, msg: '', err: false }); }} placeholder={'# Назва страви\n\n- id: …\n- розділ: сніданок\n\n## Продукти\n\n- …\n\n## Кроки\n\n1. …'} spellcheck={false} />
         <button class="btn soft wide-soft" onClick={() => file.current?.click()}>Вибрати файли .md</button>
         <input ref={file} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden onChange={onFile} />

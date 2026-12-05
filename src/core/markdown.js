@@ -3,7 +3,7 @@
 //   # Назва страви
 //   - id: shakshuka                       (обов'язково: латиниця, цифри, дефіс)
 //   - розділ: сніданок | ланч-бокс | вихідні
-//   - іконка: shakshuka   - дні: пн, ср   - слот: сніданок | обід | обидва
+//   - іконка: shakshuka   - дні: пн, ср (без поля — лишаються дні наявної страви)   - слот: сніданок | обід | обидва
 //   - зусилля: будні | вихідні   - родина: …   - не частіше: раз на 7 днів   - оцінка: 4
 //   ## Продукти                           (страва готується за один раз, без заготовок)
 //   - Назва — кількість (примітка) · 220 г · білок · фіксовано · за бажанням
@@ -163,10 +163,33 @@ export function parseRecipesMd(text) {
   return { dishes, errors };
 }
 
-/** Записати страви в «Господу»: рецепт оновлюється, його інгредієнти й кроки замінюються. */
-export async function importDishes(h, dishes) {
+/**
+ * Що переходить від наявної страви до імпортованої з тим самим id:
+ * дні й оцінка, якщо в Markdown їх немає (дні міняються на екрані «Тиждень»),
+ * і зв'язки продуктів з Коморою (productId) за назвою продукту.
+ */
+export function keepFromOld(dishes, old = {}) {
+  const recipes = new Map((old.recipes || []).map((r) => [String(r.id), r]));
+  const links = new Map();
+  for (const r of old.ingredients || []) {
+    const pid = String(r.productId ?? '').trim();
+    if (pid) links.set(`${r.recipeId}\u0000${low(r.name)}`, pid);
+  }
+  return dishes.map((d) => {
+    const was = recipes.get(String(d.recipe.id));
+    if (!was) return d;
+    const recipe = { ...d.recipe };
+    if (!recipe.days) recipe.days = String(was.days ?? '');
+    if (!recipe.rating) recipe.rating = String(was.rating ?? '');
+    const ingredients = d.ingredients.map((r) => (r.productId ? r : { ...r, productId: links.get(`${recipe.id}\u0000${low(r.name)}`) || '' }));
+    return { ...d, recipe, ingredients };
+  });
+}
+
+/** Записати страви в «Господу»: рецепт оновлюється, його інгредієнти й кроки замінюються. old — наявні рядки (keepFromOld). */
+export async function importDishes(h, dishes, old) {
   const now = new Date().toISOString();
-  for (const d of dishes) {
+  for (const d of keepFromOld(dishes, old)) {
     await h.upsert('recipes', { ...d.recipe, updatedAt: now });
     await h.remove('ingredients', { recipeId: d.recipe.id });
     await h.remove('steps', { recipeId: d.recipe.id });

@@ -388,7 +388,7 @@ export function App() {
       {importOpen && (
         <ImportModal
           existing={rows && !rows.demo ? rows.recipes || [] : []}
-          onImport={async (dishes) => { await importDishes(hospoda, dishes); await runSync(); }}
+          onImport={async (dishes) => { await importDishes(hospoda, dishes, view); await runSync(); }}
           onClose={() => setImportOpen(false)}
         />
       )}
