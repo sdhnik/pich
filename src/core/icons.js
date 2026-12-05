@@ -1,4 +1,4 @@
-// Словник іконок: Fluent Food Extended v1.1 (Microsoft Fluent Emoji 3D, MIT + кастомні).
+// Словник іконок: Fluent Food Extended v1.1 (Microsoft Fluent Emoji 3D, MIT + кастомні) і Fluent Spices v1.0.
 // Файли: public/icons/items/<id>.webp. Ключові слова — цілі фрази з пакета.
 
 export const CATEGORIES = [
@@ -121,9 +121,28 @@ export const ICONS = [
   ["maple_syrup", "sweet", "Кленовий сироп", ["кленовий сироп", "maple syrup"]],
   ["cinnamon_roll", "bread", "Сінабон", ["сінабон", "синабон", "сіннабон", "булочка з корицею", "cinnabon", "cinnamon roll"]],
   ["soy_sauce", "grocery", "Соєвий соус", ["соєвий соус", "соєвий", "soy sauce"]],
-  ["spices", "grocery", "Спеції", ["спеції", "кмин", "кмин мелений", "зіра", "паприка", "перець чорний", "чорний перець", "перець мелений", "перець", "приправи"]],
-  ["dried_herbs", "grocery", "Сухі трави", ["орегано", "лавровий лист", "лаврове листя", "сухі трави", "сушені трави", "прованські трави", "сушений кріп", "сушена петрушка"]],
+  ["spices", "grocery", "Спеції", ["спеції", "перець мелений", "перець", "приправи"]],
+  ["dried_herbs", "grocery", "Сухі трави", ["сушені трави", "сушений кріп", "сушена петрушка"]],
   ["cinnamon", "grocery", "Кориця", ["кориця", "кориця мелена", "палички кориці", "cinnamon"]],
+  // Fluent Spices v1.0 (згенеровано для Комори, 5 грудня 2026)
+  ["paprika", "grocery", "Паприка", ["паприка", "паприка мелена", "paprika", "ground paprika"]],
+  ["chili_flakes", "grocery", "Пластівці чилі", ["пластівці чилі", "чилі пластівці", "перець чилі пластівцями", "chili flakes", "chilli flakes", "crushed red pepper"]],
+  ["turmeric", "grocery", "Куркума", ["куркума", "куркума мелена", "turmeric", "ground turmeric"]],
+  ["curry", "grocery", "Каррі", ["каррі", "приправа каррі", "curry", "curry powder"]],
+  ["black_pepper_ground", "grocery", "Перець чорний мелений", ["перець чорний мелений", "чорний мелений перець", "мелений чорний перець", "чорний перець", "black pepper", "ground black pepper"]],
+  ["cumin", "grocery", "Кмин (зіра)", ["зіра", "зира", "кмин (зіра)", "кумин", "cumin", "cumin seeds", "ground cumin", "jeera"]],
+  ["ground_coriander", "grocery", "Коріандр мелений", ["коріандр мелений", "мелений коріандр", "коріандр", "ground coriander", "coriander powder"]],
+  ["nutmeg", "grocery", "Мускатний горіх", ["мускатний горіх", "мускатний горіх мелений", "мускат", "nutmeg", "ground nutmeg"]],
+  ["ground_ginger", "grocery", "Імбир мелений", ["імбир мелений", "мелений імбир", "імбир порошок", "ground ginger", "ginger powder"]],
+  ["oregano", "grocery", "Орегано", ["орегано", "сушений орегано", "oregano", "dried oregano"]],
+  ["dried_basil", "grocery", "Базилік сушений", ["базилік сушений", "сушений базилік", "dried basil", "basil flakes"]],
+  ["thyme", "grocery", "Чебрець", ["чебрець", "тим’ян", "тимьян", "thyme", "dried thyme"]],
+  ["rosemary", "grocery", "Розмарин", ["розмарин", "сушений розмарин", "rosemary", "dried rosemary"]],
+  ["dried_mint", "grocery", "М’ята сушена", ["м’ята сушена", "м'ята сушена", "сушена м’ята", "сушена м'ята", "dried mint", "mint flakes"]],
+  ["bay_leaf", "grocery", "Лавровий лист", ["лавровий лист", "лаврове листя", "лаврові листки", "bay leaf", "bay leaves"]],
+  ["mixed_herbs", "grocery", "Суміш трав", ["mixed herbs", "суміш трав", "суміш сушених трав", "сухі трави", "італійські трави", "прованські трави"]],
+  ["bouillon_cubes", "grocery", "Бульйонні кубики", ["бульйонні кубики", "бульйонний кубик", "кубики для бульйону", "bouillon cubes", "stock cubes", "knorr cubes"]],
+  ["vanilla_sugar", "grocery", "Ванільний цукор", ["ванільний цукор", "цукор ванільний", "vanilla sugar", "vanillin sugar"]],
   ["sweet_potato", "veg", "Батат", ["батат", "солодка картопля"]],
   ["herbs", "veg", "Свіжа зелень", ["зелень", "кріп", "петрушка", "свіжий кріп", "свіжа петрушка"]],
   ["ginger", "veg", "Імбир", ["імбир", "корінь імбиру", "ginger"]],
@@ -137,7 +156,8 @@ const STEMS = [
   ['гречк', 'buckwheat'], ['вівсян геркулес пластівц', 'oatmeal'], ['кус', 'couscous'], ['кіноа квіноа', 'quinoa'], ['булгур', 'bulgur'], ['сочевиц', 'lentils'],
   ['нут', 'chickpeas'], ['квасол боб горох', 'beans'], ['рис', 'rice'], ['круп пшон перлов', 'rice'], ['борошн мука', 'flour'], ['цукор', 'sugar'],
   ['спагеті', 'spaghetti'], ['макарон паст локшин вермішел', 'pasta'], ['олі', 'oil'], ['соєв', 'soy_sauce'], ['пасата passata томатн', 'passata'],
-  ['ізюм родзин', 'raisins'], ['горіх мигдал кешью', 'mixed_nuts'], ['арахіс', 'nuts'], ['спеці кмин паприк зір', 'spices'], ['орегано лавр трав', 'dried_herbs'],
+  ['ваніл', 'vanilla_sugar'], ['бульйон кубик', 'bouillon_cubes'], ['ізюм родзин', 'raisins'], ['горіх мигдал кешью', 'mixed_nuts'], ['арахіс', 'nuts'], ['паприк', 'paprika'], ['кмин зір кумин', 'cumin'], ['куркум', 'turmeric'], ['каррі', 'curry'], ['мускат', 'nutmeg'], ['коріандр', 'ground_coriander'], ['спеці', 'spices'],
+  ['орегано', 'oregano'], ['лавр', 'bay_leaf'], ['чебрец', 'thyme'], ['розмарин', 'rosemary'], ['трав', 'mixed_herbs'],
   ['сіль', 'salt'], ['консерв тушонк', 'canned_food'], ['тунец тунц', 'canned_tuna'],
   ['фарш', 'minced_meat'], ['курк курят індич філе', 'chicken'], ['стегн крильц', 'poultry'], ['ковбас салямі сервелат сосиск', 'sausage'], ['бекон шинк', 'bacon'],
   ['лосос сьомг', 'salmon'], ['креветк', 'shrimp'], ['риб скумбр оселед', 'fish'], ['м\'яс мяс свинин яловичин баранин телятин', 'meat'],
