@@ -2,7 +2,6 @@ import { useState } from 'preact/hooks';
 import { CATEGORIES } from '../core/recipes.js';
 import { DAY_SHORT, WEEK } from '../core/sets.js';
 import { weekPlan, noDayCards } from '../core/today.js';
-import { kcalLabel } from '../core/nutrition.js';
 import { Dish, Ico, Dialog } from './components.jsx';
 
 const DAY_FULL = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота'];
@@ -68,7 +67,7 @@ function AddDialog({ day, cards, onAdd, onClose }) {
 }
 
 /** Тиждень: які страви в який день. Поки генератора немає, це поле «дні» рецептів. */
-export function Week({ cards, nutrition = new Map(), onDays, onBack }) {
+export function Week({ cards, onDays, onBack }) {
   const [edit, setEdit] = useState(null); // страва
   const [add, setAdd] = useState(null); // день
   const [open, setOpen] = useState(false); // «Без дня» розгорнуто
@@ -81,7 +80,6 @@ export function Week({ cards, nutrition = new Map(), onDays, onBack }) {
       <Dish dish={c} size={60} img={44} class="soft" />
       <span class="wcard-text">
         <span class="wcard-name">{c.name}{c.stage ? ` · ${c.stage.toLowerCase()}` : ''}</span>
-        {kcalLabel(nutrition.get(c.key)) && <span class="kcal">{kcalLabel(nutrition.get(c.key))}</span>}
       </span>
     </button>
   );
@@ -130,12 +128,7 @@ export function Week({ cards, nutrition = new Map(), onDays, onBack }) {
                 <div class="loose-group" key={cat.id}>
                   <h3>{cat.title} · {items.length}</h3>
                   <div class="loose">
-                    {items.map((c) => (
-                      <button key={c.key} class="loose-chip" onClick={() => setEdit(c)}>
-                        <Dish dish={c} size={36} img={26} class="soft" />
-                        {c.name}{c.stage ? ` · ${c.stage.toLowerCase()}` : ''}
-                      </button>
-                    ))}
+                    {items.map((c) => <Mini key={c.key} c={c} />)}
                   </div>
                 </div>
               );

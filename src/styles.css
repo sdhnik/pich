@@ -133,7 +133,6 @@ img { display: block; object-fit: contain; }
 .tcard-num { position: absolute; top: 16px; left: 16px; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 20px; font-weight: 800; display: grid; place-items: center; }
 .tcard-slot { font-size: 15px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; }
 .tcard-name { font-size: 24px; font-weight: 800; line-height: 1.2; }
-.tcard-kcal { font-size: 17px; font-weight: 600; color: var(--ink-2); }
 .tcard .maybe-out { font-size: 16px; }
 .today-empty { padding: 32px; border-radius: 24px; background: rgba(255, 255, 255, .7); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .today-empty b { font-size: 22px; font-weight: 800; }
@@ -166,8 +165,7 @@ img { display: block; object-fit: contain; }
 .loose-peek small { font-size: 15px; font-weight: 700; color: var(--muted); margin-left: 4px; }
 .loose-group { display: flex; flex-direction: column; gap: 8px; }
 .loose-group h3 { font-size: 18px; font-weight: 800; color: var(--ink-2); }
-.loose { display: flex; flex-wrap: wrap; gap: 10px; }
-.loose-chip { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px 0 8px; border-radius: 16px; background: #fff; font-size: 16px; font-weight: 700; box-shadow: var(--shadow); }
+.loose { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .days-dish { display: flex; align-items: center; gap: 14px; }
 .days-dish b { font-size: 19px; font-weight: 800; }
 .lib-section { display: flex; flex-direction: column; gap: 14px; }

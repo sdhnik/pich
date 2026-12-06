@@ -3,7 +3,6 @@ import { librarySections } from '../core/recipes.js';
 import * as S from '../core/session.js';
 import { todayCards, slotLabel } from '../core/today.js';
 import { Dish, Ico, Logo, Dialog } from './components.jsx';
-import { kcalLabel } from '../core/nutrition.js';
 import { GoogleButton } from './GoogleButton.jsx';
 
 const NAMES = { products: 'товари', events: 'події', cooklog: 'журнал', recipes: 'рецепти', ingredients: 'інгредієнти', steps: 'кроки', sets: 'набори' };
@@ -46,9 +45,8 @@ function continueText(s, now) {
 const outNames = (card, maybeOut) => [...new Set(card.ingredients.filter((x) => x.productId && maybeOut.has(x.productId)).map((x) => x.name))];
 
 /** Велика картка страви дня. */
-function TodayCard({ c, idx, nutrition, maybeOut, extra, onPick }) {
+function TodayCard({ c, idx, maybeOut, extra, onPick }) {
   const out = outNames(c, maybeOut);
-  const kcal = kcalLabel(nutrition.get(c.key));
   return (
     <button class={`tcard ${idx >= 0 ? 'on' : ''}`} aria-pressed={idx >= 0} onClick={onPick}>
       {idx >= 0 && <span class="tcard-num">{idx + 1}</span>}
@@ -56,7 +54,6 @@ function TodayCard({ c, idx, nutrition, maybeOut, extra, onPick }) {
       <Dish dish={c} size={184} img={144} class="soft" />
       <span class="tcard-name">{c.name}</span>
       {c.stage && <span class="pill">{c.stage}</span>}
-      {kcal && <span class="tcard-kcal">{kcal}</span>}
       {out.length > 0 && (
         <span class="maybe-out"><Ico name="warn" size={16} color="#8A5A00" width={2.4} />Може не бути: {out.join(', ').toLowerCase()}</span>
       )}
@@ -65,7 +62,7 @@ function TodayCard({ c, idx, nutrition, maybeOut, extra, onPick }) {
 }
 
 /** Усі страви, щоб узяти іншу замість запланованої. Вибір той самий, що й на головному екрані. */
-function OtherDialog({ cards, sel, nutrition, onPick, onClose }) {
+function OtherDialog({ cards, sel, onPick, onClose }) {
   const sections = librarySections(cards, new Date());
   return (
     <div class="scrim">
@@ -87,7 +84,6 @@ function OtherDialog({ cards, sel, nutrition, onPick, onClose }) {
                       <Dish dish={c} size={72} img={54} class="soft" />
                       <span class="rcard-name">{c.name}</span>
                       {c.stage && <span class="pill">{c.stage}</span>}
-                      {kcalLabel(nutrition.get(c.key)) && <span class="kcal">{kcalLabel(nutrition.get(c.key))}</span>}
                     </button>
                   );
                 })}
@@ -100,7 +96,7 @@ function OtherDialog({ cards, sel, nutrition, onPick, onClose }) {
   );
 }
 
-export function Library({ unsent, cards, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
+export function Library({ unsent, cards, maybeOut, linksAsk, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
   const [other, setOther] = useState(false);
@@ -168,16 +164,6 @@ export function Library({ unsent, cards, maybeOut, linksAsk, nutrition = new Map
           </div>
         )}
 
-        {nutrition.size > 0 && !demo && (() => {
-          const part = cards.filter((c) => nutrition.get(c.key) && !nutrition.get(c.key).complete).length;
-          return part > 0 && (
-            <div class="note-card">
-              <span>Калорії пораховано не повністю для {part} {S.plural(part, ['страви', 'страв', 'страв'])}</span>
-              <button class="btn soft small" onClick={onKcal}>Деталі</button>
-            </div>
-          );
-        })()}
-
         {sync.status === 'auth' && !demo && (
           <div class="note-card warn">
             <span>Вхід у Google минув{unsent?.count ? `, ${unsent.count} ${S.plural(unsent.count, ['запис чекає', 'записи чекають', 'записів чекають'])}` : ''}. Готувати можна й так, з останньої копії.</span>
@@ -216,18 +202,11 @@ export function Library({ unsent, cards, maybeOut, linksAsk, nutrition = new Map
           <section class="lib-section">
             <div class="today-head">
               <h2>Сьогодні</h2>
-              {(() => {
-                const sum = row.map((c) => nutrition.get(c.key)).filter((n) => n && n.kcal > 0);
-                if (!sum.length || sum.length < row.length) return null;
-                const kcal = sum.reduce((a, n) => a + n.kcal, 0);
-                const prot = sum.reduce((a, n) => a + (n.protein || 0), 0);
-                return <span>Разом ≈ {Math.round(kcal / 10) * 10} ккал · {Math.round(prot)} г білка</span>;
-              })()}
             </div>
             {row.length > 0 ? (
               <div class="today-row">
                 {row.map((c) => (
-                  <TodayCard key={c.key} c={c} idx={sel.indexOf(c.key)} nutrition={nutrition} maybeOut={maybeOut} extra={!planned.includes(c)} onPick={() => pick(c.key)} />
+                  <TodayCard key={c.key} c={c} idx={sel.indexOf(c.key)} maybeOut={maybeOut} extra={!planned.includes(c)} onPick={() => pick(c.key)} />
                 ))}
               </div>
             ) : (
@@ -260,7 +239,7 @@ export function Library({ unsent, cards, maybeOut, linksAsk, nutrition = new Map
         </div>
       )}
 
-      {other && <OtherDialog cards={cards} sel={sel} nutrition={nutrition} onPick={pick} onClose={() => setOther(false)} />}
+      {other && <OtherDialog cards={cards} sel={sel} onPick={pick} onClose={() => setOther(false)} />}
 
       {confirm === 'replace' && (
         <Dialog title="Почати нове готування?" labelId="replace-h">

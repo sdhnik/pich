@@ -20,7 +20,6 @@ export function Finish({ s, log, onDone }) {
               <Dish dish={d} size={56} img={40} class="white" />
               <b>{d.name}</b>
               {d.stage && <span class="pill">{d.stage}</span>}
-              {s.kcal?.[di] ? <span class="finish-kcal">≈ {s.kcal[di]} ккал</span> : null}
             </li>
           ))}
         </ul>

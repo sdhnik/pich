@@ -334,7 +334,7 @@ export function App() {
     const log = !logged.length ? null : outbox.some((o) => o.kind === 'cooklog' && logged.includes(o.data.id)) ? 'pending' : 'sent';
     body = <Finish s={session} log={log} onDone={finishDone} />;
   } else if (screen === 'week') {
-    body = <Week cards={cards} nutrition={nutrition} onDays={changeDays} onBack={() => setScreen('library')} />;
+    body = <Week cards={cards} onDays={changeDays} onBack={() => setScreen('library')} />;
   } else {
     body = (
       <Library
@@ -342,8 +342,6 @@ export function App() {
         unsent={connected && pushError ? { count: outbox.length, error: pushError } : null}
         maybeOut={maybeOut}
         linksAsk={connected ? linksAsk.filter((a) => a.candidates.length).length : 0}
-        nutrition={nutrition}
-        onKcal={() => setKcalOpen(true)}
         demo={!!rows?.demo}
         connected={connected}
         sync={sync}
