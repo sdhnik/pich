@@ -457,3 +457,6 @@ img { display: block; object-fit: contain; }
 .kcal-dish li { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; }
 .kcal-dish li small { color: var(--ink-2); }
 .kcal-dish li.gap { color: var(--warn-ink); }
+
+/* Назви страв на картках — щонайбільше два рядки, далі трикрапка */
+.wcard-name, .rcard-name, .tcard-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
