@@ -341,6 +341,8 @@ export function App() {
         cards={cards}
         unsent={connected && pushError ? { count: outbox.length, error: pushError } : null}
         maybeOut={maybeOut}
+        nutrition={nutrition}
+        onKcal={() => setKcalOpen(true)}
         linksAsk={connected ? linksAsk.filter((a) => a.candidates.length).length : 0}
         demo={!!rows?.demo}
         connected={connected}

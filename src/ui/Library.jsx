@@ -96,7 +96,7 @@ function OtherDialog({ cards, sel, onPick, onClose }) {
   );
 }
 
-export function Library({ unsent, cards, maybeOut, linksAsk, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
+export function Library({ unsent, cards, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
   const [other, setOther] = useState(false);
@@ -163,6 +163,16 @@ export function Library({ unsent, cards, maybeOut, linksAsk, demo, connected, sy
             <button class="btn soft small" onClick={onLinks}><Ico name="link" size={20} color="#3C423E" /> Зв'язати</button>
           </div>
         )}
+
+        {nutrition.size > 0 && !demo && (() => {
+          const part = cards.filter((c) => nutrition.get(c.key) && !nutrition.get(c.key).complete).length;
+          return part > 0 && (
+            <div class="note-card">
+              <span>Калорії пораховано не повністю для {part} {S.plural(part, ['страви', 'страв', 'страв'])}</span>
+              <button class="btn soft small" onClick={onKcal}>Деталі</button>
+            </div>
+          );
+        })()}
 
         {sync.status === 'auth' && !demo && (
           <div class="note-card warn">
