@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildLibrary, parseItems, librarySections, parseDays, usualLabel } from '../src/core/recipes.js';
+import { buildLibrary, dishIcon, parseItems, librarySections, parseDays, usualLabel } from '../src/core/recipes.js';
 import { seedRows } from '../src/core/seed.js';
 import * as S from '../src/core/session.js';
 
@@ -49,7 +49,12 @@ describe('бібліотека', () => {
     expect(card('a/').ingredients.map((x) => x.name)).toEqual(['Філе індички', 'Сіль', 'Перець солодкий']);
   });
   it('продукти кроку беруться з інгредієнтів за назвою', () => {
-    expect(card('a/').steps[0].items.map((x) => [x.name, x.qty, x.icon])).toEqual([['Філе індички', '250 г', 'chicken'], ['Сіль', '', 'salt']]);
+    expect(card('a/').steps[0].items.map((x) => [x.name, x.qty, x.icon])).toEqual([['Філе індички', '250 г', 'turkey'], ['Сіль', '', 'salt']]);
+  });
+  it('страва бере свою іконку за id, якщо в таблиці продуктова', () => {
+    expect(dishIcon('omelette-broccoli', 'egg')).toBe('omelette_broccoli');
+    expect(dishIcon('chicken-soup', 'chicken_buckwheat_soup')).toBe('chicken_buckwheat_soup');
+    expect(dishIcon('my-dish', 'egg')).toBe('egg');
   });
   it('спеції — окремо, солодкий перець — ні', () => {
     expect(card('a/').ingredients.filter((x) => x.small).map((x) => x.name)).toEqual(['Сіль']);

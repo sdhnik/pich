@@ -11,9 +11,33 @@ export const CATEGORIES = [
 
 /** Іконки страв, що лежать у public/icons/dishes. */
 export const DISH_ICONS = [
-  'baked_oatmeal', 'chicken_buckwheat_soup', 'chicken_couscous', 'chicken_meatballs', 'lamb_bulgur_bowl',
-  'lentil_soup', 'oatmeal_bowl', 'salmon_sweet_potato', 'shakshuka', 'tuna_quinoa_salad', 'turkey_brown_rice',
+  'afelia', 'apple_oatmeal', 'avocado_toast', 'baked_oatmeal', 'banana_bread', 'bean_veg_soup', 'beef_buckwheat',
+  'buckwheat_cottage_honey', 'buckwheat_egg_veg', 'bulgur_egg_tomato', 'cabbage_chicken_buckwheat',
+  'chicken_broccoli_pasta', 'chicken_buckwheat_soup', 'chicken_chickpea_tomato', 'chicken_couscous',
+  'chicken_couscous_salad', 'chicken_couscous_soup', 'chicken_curry', 'chicken_fried_rice', 'chicken_gyros',
+  'chicken_liver_buckwheat', 'chicken_meatballs', 'chicken_plov', 'chicken_quesadilla', 'chicken_schnitzel',
+  'chicken_souvlaki', 'chicken_thighs_sweet_potato', 'chili_beans', 'cilbir', 'cocoa_cottage_toast',
+  'cottage_casserole', 'cypriot_breakfast', 'dutch_baby', 'egg_muffins', 'eggs_bacon_potatoes', 'falafel',
+  'french_toast', 'golubtsi', 'granola_yogurt', 'halloumi_eggs', 'honey_mustard_turkey', 'keftedes',
+  'lamb_bulgur_bowl', 'lemon_chicken_potatoes', 'lentil_chicken_stew', 'lentil_soup', 'mackerel_bulgur',
+  'makaronia_tou_fournou', 'moussaka', 'mujaddara', 'mushroom_buckwheat_soup', 'mushroom_risotto', 'oat_crepe',
+  'oat_pancakes', 'oatmeal_bowl', 'omelette_broccoli', 'omelette_mushroom', 'pad_thai', 'peanut_chicken',
+  'potato_frittata', 'potato_pancakes_salmon', 'quinoa_bean_salad', 'quinoa_yogurt_bowl', 'rice_milk_porridge',
+  'rice_zucchini_fritters', 'salmon_patties', 'salmon_rice_bowl', 'salmon_sweet_potato', 'shakshuka',
+  'shrimp_halloumi', 'shrimp_pasta', 'shrimp_rice', 'smoothie_bowl', 'soy_chicken_spaghetti', 'spinach_feta_scramble',
+  'stuffed_peppers', 'stuffed_zucchini', 'teriyaki_chicken', 'tomato_chickpea_soup', 'tortilla_pizza', 'tortilla_roll',
+  'tuna_bean_potato_salad', 'tuna_egg_toast', 'tuna_pasta', 'tuna_quinoa_patties', 'tuna_quinoa_salad',
+  'turkey_bolognese', 'turkey_brown_rice', 'turkey_buckwheat', 'turkey_burger', 'turkey_cutlets_bulgur',
+  'turkey_meatball_soup', 'turkey_potato_stew', 'turkey_yogurt_couscous', 'waffles', 'white_fish_bake',
+  'zucchini_soup',
 ];
+
+/** Своя іконка страви: явна з dishes/, інакше за id страви (omelette-broccoli → omelette_broccoli), інакше як записано. */
+export function dishIcon(id, icon) {
+  if (DISH_ICONS.includes(icon)) return icon;
+  const own = str(id).replace(/-/g, '_');
+  return DISH_ICONS.includes(own) ? own : icon;
+}
 
 const BASE = () => import.meta.env?.BASE_URL ?? '/';
 
@@ -52,7 +76,7 @@ export function buildLibrary({ recipes = [], ingredients = [], steps = [], produ
     const stages = stageNames.length ? stageNames : [''];
     const recipe = {
       id, name: str(r.name), category: CATEGORIES.some((c) => c.id === str(r.category)) ? str(r.category) : 'breakfast',
-      icon: str(r.icon), stages,
+      icon: dishIcon(id, str(r.icon)), stages,
     };
     const dayParts = str(r.days).split('|');
     for (const [si, stage] of stages.entries()) {
