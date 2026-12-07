@@ -76,7 +76,7 @@ export function buildLibrary({ recipes = [], ingredients = [], steps = [], produ
     const stages = stageNames.length ? stageNames : [''];
     const recipe = {
       id, name: str(r.name), category: CATEGORIES.some((c) => c.id === str(r.category)) ? str(r.category) : 'breakfast',
-      icon: dishIcon(id, str(r.icon)), stages,
+      icon: dishIcon(id, str(r.icon)), stages, slot: str(r.slot), // slot: breakfast | lunch | both
     };
     const dayParts = str(r.days).split('|');
     for (const [si, stage] of stages.entries()) {
@@ -137,7 +137,7 @@ export function buildDish(recipe, stage, ingRows, stepRows, productById = new Ma
     };
   });
   return {
-    key: `${recipe.id}/${stage}`, recipeId: recipe.id, stage, name: recipe.name, category: recipe.category,
+    key: `${recipe.id}/${stage}`, recipeId: recipe.id, stage, name: recipe.name, category: recipe.category, slot: recipe.slot || '',
     icon: recipe.icon, stages: recipe.stages, ingredients, steps,
   };
 }

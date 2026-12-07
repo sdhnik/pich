@@ -1,7 +1,7 @@
 // Генератор меню на тиждень (етап 6). Без сервера й AI: чисті функції, що працюють у браузері планшета.
 //
 // Тиждень — з понеділка по неділю, закупи в неділю перед ним (день 0). Слоти:
-// пн–пт — сніданок і ланч-бокс, сб–нд — сніданок і страва вихідних (розділ страви = слот).
+// пн–пт — сніданок і ланч-бокс, сб–нд — сніданок і обід вихідних (з розділу «Вихідні», див. fits).
 //
 // 1. Кандидати слоту: страви його розділу. Закріплені (locked) не міняються.
 // 2. Жорсткі фільтри: не частіше за minDaysBetween (з журналом готування), одна родина (family)
@@ -29,6 +29,8 @@ export const WEEKEND_SLOTS = ['breakfast', 'weekend'];
 export const PERISHABLE_DAYS = 10;
 /** Залишок до 10% упаковки — не штрафуємо. */
 export const WASTE_TOLERANCE = 0.1;
+/** Розморожене живе стільки днів. */
+export const DEFROST_DAYS = 2;
 
 export const W = {
   rating: 0.6,     // за кожен бал оцінки понад 3
@@ -38,6 +40,7 @@ export const W = {
   similar: 6,      // дві страви тижня з майже тими самими продуктами (за схожість понад 40%)
   waste: 12,       // за повну упаковку, що зіпсується
   freeze: 1.5,     // за упаковку, що піде в морозилку
+  frozen: 1,       // м'ясо чи рибу на кінець тижня треба заморозити після закупів
   spoiled: 40,     // страва після того, як продукт зіпсувався (жорсткий фільтр, на випадок закріплених)
   jitter: 2.5,     // різноманітність між запусками («Скласти ще раз»)
 };
@@ -53,9 +56,20 @@ export function weekSlots(weekStart) {
   const out = [];
   for (let i = 0; i < 7; i += 1) {
     const date = addDays(weekStart, i);
-    for (const slot of i < 5 ? WEEKDAY_SLOTS : WEEKEND_SLOTS) out.push({ id: `${date}/${slot}`, date, day: i + 1, slot });
+    for (const slot of i < 5 ? WEEKDAY_SLOTS : WEEKEND_SLOTS) out.push({ id: `${date}/${slot}`, date, day: i + 1, slot, ...(i >= 5 ? { weekend: true } : {}) });
   }
   return out;
+}
+
+/**
+ * Чи підходить страва слоту. Будні: розділ страви = слот. Вихідні (вирішено 7 грудня): на сніданок —
+ * страви розділу «Вихідні» зі слотом «сніданок», на обід — зі слотом «обід» («обидва» й порожнє — куди завгодно).
+ */
+export function fits(dish, slot) {
+  if (!slot.weekend) return dish.category === slot.slot;
+  if (dish.category !== 'weekend') return false;
+  const s = dish.slot || 'both';
+  return s === 'both' || (slot.slot === 'breakfast' ? s === 'breakfast' : s === 'lunch');
 }
 
 // ——— Товари й грами ———
@@ -110,7 +124,7 @@ export function dishNeeds(dish, productRows) {
 export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
   const sorted = [...uses].sort((a, b) => a.day - b.day);
   const need = sorted.reduce((s, u) => s + u.grams, 0);
-  const res = { packs: 0, buyG: 0, wasteG: 0, freezeG: 0, spoiledUses: 0, leftG: 0, need };
+  const res = { packs: 0, buyG: 0, wasteG: 0, freezeG: 0, spoiledUses: 0, frozenUses: 0, leftG: 0, need };
   if (!p?.packG) return { ...res, unknown: true };
   const shelfEnd = p.shelf ?? Infinity;
   if (byWeight(p)) {
@@ -127,10 +141,12 @@ export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
   const lots = [];
   let rest = home;
   while (rest > 1e-6) { const g = Math.min(p.packG, rest - Math.floor((rest - 1e-6) / p.packG) * p.packG); lots.push({ g, exp: homeExp, opened: false }); rest -= g; }
-  const drop = (lot) => {
+  // Залишок, що псується: зайве, а якщо можна заморозити — у морозилку, і далі він придатний.
+  const drop = (lot, end = false) => {
     if (lot.g <= 0) return;
-    if (p.freezable) res.freezeG += lot.g; else res.wasteG += lot.g;
-    lot.g = 0;
+    if (!p.freezable || (lot.frozen && lot.opened)) { res.wasteG += lot.g; lot.g = 0; return; } // розморожене вдруге не морозимо
+    if (end) { res.freezeG += lot.g; lot.g = 0; return; }
+    Object.assign(lot, { opened: false, exp: Infinity, frozen: true });
   };
   const expiresOf = (lot) => (lot.opened ? lot.openExp : lot.exp);
   for (const u of sorted) {
@@ -140,18 +156,26 @@ export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
       let lot = lots.find((x) => x.g > 0 && x.opened) || lots.find((x) => x.g > 0);
       if (!lot) {
         res.packs += 1;
-        if (u.day > shelfEnd) res.spoiledUses += 1;
-        lot = { g: p.packG, exp: shelfEnd, opened: false };
+        // Не доживе до цього дня: можна заморозити одразу після закупів (м'ясо, риба, хліб) — інакше порушення.
+        const frozen = u.day > shelfEnd && p.freezable;
+        if (u.day > shelfEnd) { if (frozen) res.frozenUses += 1; else res.spoiledUses += 1; }
+        lot = { g: p.packG, exp: frozen ? Infinity : shelfEnd, opened: false, frozen };
         lots.push(lot);
       }
-      if (!lot.opened) { lot.opened = true; lot.openExp = Math.min(lot.exp, p.open ? u.day + p.open - 1 : Infinity); }
+      if (!lot.opened) {
+        lot.opened = true;
+        // розморожене живе 2 дні (або менше, якщо такий термін товару)
+        const life = lot.frozen ? Math.min(DEFROST_DAYS, p.shelf ?? DEFROST_DAYS) : p.open;
+        lot.openExp = Math.min(lot.exp, life ? u.day + life - 1 : Infinity);
+      }
       const take = Math.min(lot.g, g); lot.g -= take; g -= take;
     }
   }
   // Після неділі: що не доживе до вівторка наступного тижня — зайве.
   for (const lot of lots) {
     if (lot.g <= 0) continue;
-    if (expiresOf(lot) < 9) drop(lot); else res.leftG += lot.g;
+    if (lot.frozen && !lot.opened) res.freezeG += lot.g;
+    else if (expiresOf(lot) < 9) drop(lot, true); else res.leftG += lot.g;
   }
   res.buyG = res.packs * p.packG;
   return res;
@@ -209,7 +233,7 @@ export function planScore(plan, ctx) {
     const waste = r.wasteG / p.packG;
     if (waste > WASTE_TOLERANCE) s -= W.waste * waste;
     if (r.freezeG / p.packG > WASTE_TOLERANCE) s -= W.freeze * (r.freezeG / p.packG);
-    s -= W.spoiled * r.spoiledUses;
+    s -= W.spoiled * r.spoiledUses + W.frozen * r.frozenUses;
   }
   return s;
 }
@@ -233,7 +257,7 @@ function usesCount(pid, plan, ctx) {
 
 function allowed(key, slot, plan, ctx) {
   const d = ctx.dishes.get(key);
-  if (d.category !== slot.slot) return false;
+  if (!fits(d, slot)) return false;
   const meta = ctx.meta.get(d.recipeId) || {};
   const gap = meta.minDaysBetween || 0;
   for (const other of ctx.slots) {
@@ -249,7 +273,7 @@ function allowed(key, slot, plan, ctx) {
   for (const [pid] of ctx.needs.get(key) || []) {
     const p = ctx.products.get(pid);
     const freshAtHome = ctx.home.get(pid) > 0 && slot.day <= (ctx.homeExp.get(pid) ?? Infinity);
-    if (p?.shelf && p.shelf <= PERISHABLE_DAYS && slot.day > p.shelf && !freshAtHome) return false;
+    if (p?.shelf && p.shelf <= PERISHABLE_DAYS && slot.day > p.shelf && !freshAtHome && !p.freezable) return false;
   }
   return true;
 }
@@ -292,7 +316,7 @@ export function makeContext({ weekStart, dishes = [], recipes = [], products = [
   };
 }
 
-const candidatesFor = (slot, ctx) => [...ctx.dishes.values()].filter((d) => d.category === slot.slot).map((d) => d.key);
+const candidatesFor = (slot, ctx) => [...ctx.dishes.values()].filter((d) => fits(d, slot)).map((d) => d.key);
 
 /**
  * Складає тиждень. locked — { slotId: dishKey }, ці слоти не міняються; skip — слоти, що лишаються

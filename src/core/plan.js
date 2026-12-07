@@ -1,12 +1,14 @@
 // План тижня (вкладка mealPlan) і чернетка генератора: перетворення між рядками таблиці,
 // слотами генератора й картками страв. Чисті функції.
 
-import { addDays, daysBetween, weekSlots } from './generator.js';
+import { addDays, daysBetween, weekSlots, fits } from './generator.js';
 
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
 const bool = (v) => ['true', '1', 'так'].includes(str(v).toLowerCase());
 
-export const SLOT_TITLE = { breakfast: 'Сніданок', lunchbox: 'Ланч-бокс', weekend: 'Вихідні' };
+export const SLOT_TITLE = { breakfast: 'Сніданок', lunchbox: 'Ланч-бокс', weekend: 'Обід' };
+/** Назва слоту для екрана. У вихідні обидві страви з розділу «Вихідні»: сніданок і обід. */
+export const slotTitle = (s) => (s.weekend ? (s.slot === 'breakfast' ? 'Сніданок' : 'Обід') : SLOT_TITLE[s.slot]);
 
 /** Понеділок тижня, в якому лежить дата. */
 export function mondayOf(iso) {
@@ -104,7 +106,7 @@ export function daysWeek(weekStart, cards) {
   const plan = {};
   for (const s of weekSlots(weekStart)) {
     const wd = new Date(`${s.date}T12:00:00Z`).getUTCDay();
-    const c = cards.find((x) => x.category === s.slot && x.stages.length <= 1 && (x.days || []).includes(wd));
+    const c = cards.find((x) => fits(x, s) && x.stages.length <= 1 && (x.days || []).includes(wd));
     if (c) plan[s.id] = c.key;
   }
   return Object.keys(plan).length ? plan : null;

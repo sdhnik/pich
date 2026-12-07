@@ -1,7 +1,7 @@
 // Тиждень за генератором: скласти, переглянути, замінити й закріпити страви, підтвердити план.
 import { useState } from 'preact/hooks';
-import { weekSlots } from '../core/generator.js';
-import { SLOT_TITLE } from '../core/plan.js';
+import { weekSlots, fits } from '../core/generator.js';
+import { slotTitle } from '../core/plan.js';
 import { Dish, Ico } from './components.jsx';
 
 const DAY_FULL = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота'];
@@ -23,7 +23,7 @@ function SlotDialog({ slot, card, locked, alts, all, onSwap, onLock, onClose }) 
     <div class="scrim">
       <div class="dialog other plan-dlg" role="dialog" aria-modal="true" aria-labelledby="slot-h">
         <div class="dialog-top">
-          <h2 id="slot-h">{DAY_FULL[dayOf(slot.date)]} · {SLOT_TITLE[slot.slot]}</h2>
+          <h2 id="slot-h">{DAY_FULL[dayOf(slot.date)]} · {slotTitle(slot)}</h2>
           <button class="btn soft" onClick={onClose}>Закрити</button>
         </div>
         <div class="other-scroll">
@@ -46,7 +46,7 @@ function SlotDialog({ slot, card, locked, alts, all, onSwap, onLock, onClose }) 
             <button class="btn soft" onClick={() => setMore(true)}>Інша страва · {all.length}</button>
           ) : (
             <section class="lib-section">
-              <h3>Усі страви: {SLOT_TITLE[slot.slot].toLowerCase()}</h3>
+              <h3>Усі страви: {slotTitle(slot).toLowerCase()}</h3>
               <div class="lib-grid">{all.map((c) => <Card key={c.key} c={c} />)}</div>
             </section>
           )}
@@ -115,13 +115,13 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
                       <button key={s.id} class={`wcard ${locked[s.id] ? 'locked' : ''}`} disabled={fixed} onClick={() => setSlotOpen(s.id)}>
                         <Dish dish={c} size={60} img={44} class="soft" />
                         <span class="wcard-text">
-                          <small class="wcard-slot">{SLOT_TITLE[s.slot]}{locked[s.id] && <Ico name="lock" size={14} color="#B8401C" width={2.4} />}</small>
+                          <small class="wcard-slot">{slotTitle(s)}{locked[s.id] && <Ico name="lock" size={14} color="#B8401C" width={2.4} />}</small>
                           <span class="wcard-name">{c.name}</span>
                         </span>
                       </button>
                     ) : (
                       <button key={s.id} class="wadd" disabled={fixed} onClick={() => setSlotOpen(s.id)}>
-                        <Ico name="plus" size={24} color="#5B605C" width={2} /> {SLOT_TITLE[s.slot]}
+                        <Ico name="plus" size={24} color="#5B605C" width={2} /> {slotTitle(s)}
                       </button>
                     );
                   })}
@@ -169,7 +169,7 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
           card={byKey.get(plan[open.id])}
           locked={!!locked[open.id]}
           alts={alternatives(open.id).map((a) => byKey.get(a.key)).filter(Boolean)}
-          all={cards.filter((c) => c.category === open.slot && c.stages.length <= 1 && c.key !== plan[open.id])}
+          all={cards.filter((c) => fits(c, open) && c.stages.length <= 1 && c.key !== plan[open.id])}
           onSwap={onSwap}
           onLock={onLock}
           onClose={() => setSlotOpen(null)}
