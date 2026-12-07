@@ -460,3 +460,30 @@ img { display: block; object-fit: contain; }
 
 /* Назви страв на картках — щонайбільше два рядки, далі трикрапка */
 .wcard-name, .rcard-name, .tcard-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+
+/* Тиждень за генератором */
+.plan-tabs { margin-left: auto; display: flex; gap: 8px; padding: 4px; border-radius: 18px; background: rgba(255, 255, 255, .6); }
+.plan-tabs button { display: flex; flex-direction: column; align-items: flex-start; padding: 8px 16px; border-radius: 14px; min-width: 150px; }
+.plan-tabs button b { font-size: 16px; font-weight: 800; color: var(--ink-2); }
+.plan-tabs button small { font-size: 14px; font-weight: 600; color: var(--muted); }
+.plan-tabs button.on { background: #fff; box-shadow: var(--shadow-btn); }
+.plan-tabs button.on b { color: var(--accent-ink); }
+.wday-name small.wday-date { color: var(--muted); }
+.wday.today .wday-name small.wday-date { color: var(--accent-ink); }
+.wday.past { opacity: .55; }
+.wcard:disabled, .wadd:disabled { cursor: default; }
+.wcard.locked { box-shadow: 0 0 0 2px var(--accent-ring), var(--shadow); }
+.wcard-slot { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; }
+.big-btn { height: 60px; font-size: 18px; margin-top: 6px; }
+.plan-foot { display: flex; flex-direction: column; gap: 10px; padding: 20px 24px; border-radius: 22px; background: #fff; box-shadow: var(--shadow); }
+.plan-foot p { font-size: 17px; line-height: 1.4; color: var(--ink-2); }
+.plan-foot .plan-waste b { color: var(--accent-ink); }
+.plan-foot .dialog-row { margin-top: 4px; align-items: center; }
+.plan-ok { flex: 1; display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; color: var(--ink-2); }
+.plan-hint { font-size: 14px; font-weight: 600; color: var(--muted); }
+.plan-days { align-self: flex-start; }
+.plan-current { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-radius: 20px; background: var(--soft); }
+.plan-current b { flex: 1; font-size: 20px; font-weight: 800; }
+.plan-dlg h3 { font-size: 18px; font-weight: 800; color: var(--ink-2); }
+.plan-current .btn.soft { background: #fff; }
+.plan-foot .plan-ok ~ .btn { flex: 0 0 auto; min-width: 240px; }

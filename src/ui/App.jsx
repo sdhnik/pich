@@ -5,7 +5,7 @@ import { hospoda, AuthNeeded } from '../hospoda.js';
 import { legacyConnection, migrate } from '../migrate.js';
 import { buildLibrary } from '../core/recipes.js';
 import { planLinks, applyLinks } from '../core/link.js';
-import { outOfStock, todayISO } from '../core/stock.js';
+import { outOfStock, todayISO, stockUnits } from '../core/stock.js';
 import { mergeSets } from '../core/sets.js';
 import { applyDays, foldSets, setDishDays } from '../core/today.js';
 import { seedRows } from '../core/seed.js';
@@ -14,6 +14,9 @@ import { startAlarm, stopAlarm } from '../alarm.js';
 import { keepAwake } from '../wakelock.js';
 import { Library } from './Library.jsx';
 import { Week } from './Week.jsx';
+import { Plan } from './Plan.jsx';
+import { makeContext, generateWeek, alternatives as altOf, planSummary, homeGrams } from '../core/generator.js';
+import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, mondayOf, weekLabel } from '../core/plan.js';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
 import { Finish } from './Finish.jsx';
@@ -27,6 +30,15 @@ import { importDishes } from '../core/markdown.js';
 import { AlarmBanner } from './components.jsx';
 
 const AUTH = 'Вхід у Google минув';
+
+const addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const addWeek = (iso) => addDays(iso, 7);
+/** Рядки mealPlan + записані: новий рядок з тим самим id замінює старий. */
+function mergePlan(rows, written) {
+  const byId = new Map(rows.map((r) => [String(r.id), r]));
+  for (const r of written) byId.set(String(r.id), { ...byId.get(String(r.id)), ...r });
+  return [...byId.values()];
+}
 
 export function App() {
   const [ready, setReady] = useState(false);
@@ -46,6 +58,9 @@ export function App() {
   const [outbox, setOutboxState] = useState([]); // зміни, що ще не дійшли до таблиці
   const [pushError, setPushError] = useState('');
   const [now, setNow] = useState(Date.now());
+  const [draft, setDraftState] = useState(null); // чернетка генератора: { weekStart, plan, locked, seed }
+  const [shownWeek, setShownWeek] = useState(null);
+  const [genBusy, setGenBusy] = useState(false);
   const sessionRef = useRef(null);
   const outboxRef = useRef([]);
   const rowsRef = useRef(null);
@@ -55,8 +70,9 @@ export function App() {
   // Завантаження з IndexedDB, потім синхронізація при відкритті.
   useEffect(() => {
     (async () => {
-      const [r, sy, se, ob, acc] = await Promise.all([getMeta('rows'), getMeta('sync'), getMeta('session'), getMeta('outbox'), hospoda.init().catch(() => hospoda.status())]);
+      const [r, sy, se, ob, dr, acc] = await Promise.all([getMeta('rows'), getMeta('sync'), getMeta('session'), getMeta('outbox'), getMeta('draft'), hospoda.init().catch(() => hospoda.status())]);
       if (r) setRows(r);
+      if (dr) setDraftState(dr);
       if (ob?.length) { outboxRef.current = ob; setOutboxState(ob); }
       setAccount(acc);
       if (sy) setSync((x) => ({ ...x, lastSync: sy.lastSync }));
@@ -100,9 +116,10 @@ export function App() {
         const links = sent.filter((o) => o.kind === 'link').map((o) => o.data);
         const sets = sent.filter((o) => o.kind === 'set').map((o) => o.data);
         const days = sent.filter((o) => o.kind === 'days').map((o) => o.data);
-        if (rowsRef.current && (links.length || sets.length || days.length)) {
+        const planRows = sent.filter((o) => o.kind === 'plan').map((o) => o.data);
+        if (rowsRef.current && (links.length || sets.length || days.length || planRows.length)) {
           const r = rowsRef.current;
-          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days) };
+          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days), mealPlan: mergePlan(r.mealPlan || [], planRows) };
           rowsRef.current = next;
           setRows(next);
           await setMeta('rows', next);
@@ -211,6 +228,96 @@ export function App() {
   const today = todayISO(new Date(now));
   const maybeOut = useMemo(() => (rows && !rows.demo ? outOfStock(rows.products, rows.events, today) : new Set()), [rows, today]);
   const linksAsk = useMemo(() => (view && !rows.demo && (rows.products || []).length ? planLinks(view.ingredients, rows.products).ask : []), [view]);
+
+  /* ---------- План тижня (генератор) ---------- */
+
+  const planIdx = useMemo(() => planIndex(rows?.mealPlan || [], pending('plan')), [rows, outbox]);
+  const todayPlan = useMemo(() => planToday(planIdx, today, cards), [planIdx, today, cards]);
+  const thisWeek = mondayOf(today);
+  const weeks = [
+    { weekStart: thisWeek, title: 'Цей тиждень', label: weekLabel(thisWeek) },
+    { weekStart: addWeek(thisWeek), title: 'Наступний', label: weekLabel(addWeek(thisWeek)) },
+  ];
+  // Показуємо: вибраний, інакше тиждень з чернеткою, інакше цей, якщо на нього є план, інакше наступний.
+  const shown = shownWeek || draft?.weekStart || (weekFromIndex(planIdx, thisWeek, cards) ? thisWeek : weeks[1].weekStart);
+  const genCtx = useMemo(() => {
+    if (!view || screen !== 'week') return null;
+    const products = rows.demo ? [] : rows.products || [];
+    const shop = shown > today ? addDays(shown, -1) : today; // запаси на день закупів (або на сьогодні)
+    return makeContext({
+      weekStart: shown, dishes: cards, recipes: view.recipes || [], products,
+      home: homeGrams(products, stockUnits(products, rows.events || [], shop)),
+      bought: lastBought(rows.events || []), cooklog: rows.cooklog || [], seed: draft?.seed || 0,
+    });
+  }, [view, cards, shown, today, screen, draft?.seed]);
+  const confirmed = useMemo(() => weekFromIndex(planIdx, shown, cards), [planIdx, shown, cards]);
+  const past = useMemo(() => new Set(shown <= today ? pastSlots(shown, today) : []), [shown, today]);
+  const planView = useMemo(() => {
+    if (!genCtx) return null;
+    const base = draft?.weekStart === shown ? { ...draft, draft: true } : confirmed ? { ...confirmed, draft: false } : null;
+    return base && { ...base, summary: planSummary(base.plan, genCtx) };
+  }, [genCtx, draft, confirmed, shown]);
+
+  function setDraft(d) {
+    setDraftState(d);
+    return d ? setMeta('draft', d) : delMeta('draft');
+  }
+
+  function generate() {
+    setGenBusy(true);
+    setTimeout(() => {
+      try {
+        const seed = Date.now() % 100000 + 1;
+        const ctx = { ...genCtx, jitter: makeContext({ weekStart: shown, seed }).jitter };
+        const cur = planView || { plan: {}, locked: {} };
+        const locked = {};
+        for (const id of Object.keys(cur.locked || {})) if (cur.plan[id]) locked[id] = cur.plan[id];
+        for (const id of past) if (cur.plan[id]) locked[id] = cur.plan[id]; // минуле не міняється
+        const skip = [...past].filter((id) => !cur.plan[id]);
+        const { plan } = generateWeek(ctx, { locked, skip });
+        setDraft({ weekStart: shown, plan, locked: Object.fromEntries(Object.keys(cur.locked || {}).filter((id) => cur.plan[id]).map((id) => [id, true])), seed });
+      } finally { setGenBusy(false); }
+    }, 30);
+  }
+
+  async function writePlan(rowsToWrite) {
+    if (rowsRef.current?.demo) {
+      const next = { ...rowsRef.current, mealPlan: mergePlan(rowsRef.current.mealPlan || [], rowsToWrite) };
+      rowsRef.current = next;
+      setRows(next);
+      await setMeta('rows', next);
+      return;
+    }
+    await enqueue(rowsToWrite.map((data) => ({ kind: 'plan', data })));
+    flush();
+  }
+
+  async function confirmPlan() {
+    if (!draft) return;
+    const toWrite = rowsOf(draft.weekStart, draft.plan, draft.locked, cards);
+    // Слоти підтвердженого плану, що в чернетці лишились порожні, прибираємо.
+    const old = weekFromIndex(planIdx, draft.weekStart, cards);
+    for (const id of Object.keys(old?.plan || {})) {
+      if (!draft.plan[id]) { const [date, slot] = id.split('/'); toWrite.push({ id, date, slot, recipeId: '', portion: '', status: 'dropped', locked: '' }); }
+    }
+    await writePlan(toWrite);
+    await setDraft(null);
+  }
+
+  function swapDish(slotId, key) {
+    if (draft?.weekStart === shown) return setDraft({ ...draft, plan: { ...draft.plan, [slotId]: key } });
+    if (confirmed) return writePlan(rowsOf(shown, { [slotId]: key }, confirmed.locked, cards));
+    return setDraft({ weekStart: shown, plan: { [slotId]: key }, locked: {}, seed: 0 });
+  }
+
+  function lockDish(slotId, on) {
+    if (draft?.weekStart === shown) {
+      const locked = { ...draft.locked }; if (on) locked[slotId] = true; else delete locked[slotId];
+      return setDraft({ ...draft, locked });
+    }
+    if (confirmed) return writePlan(rowsOf(shown, { [slotId]: confirmed.plan[slotId] }, on ? { [slotId]: true } : {}, cards));
+    return null;
+  }
 
   // Дні страв (екран «Тиждень»). На прикладах — лише в копії на планшеті, у таблицю не йде.
   async function changeDays(card, days) {
@@ -334,11 +441,21 @@ export function App() {
     const log = !logged.length ? null : outbox.some((o) => o.kind === 'cooklog' && logged.includes(o.data.id)) ? 'pending' : 'sent';
     body = <Finish s={session} log={log} onDone={finishDone} />;
   } else if (screen === 'week') {
-    body = <Week cards={cards} onDays={changeDays} onBack={() => setScreen('library')} />;
+    body = (
+      <Plan
+        weeks={weeks} shown={shown} onShow={setShownWeek} view={planView} past={past} today={today} cards={cards} busy={genBusy}
+        alternatives={(id) => (planView && genCtx ? altOf(planView.plan, id, genCtx) : [])}
+        onGenerate={generate} onConfirm={confirmPlan} onDiscard={() => setDraft(null)} onSwap={swapDish} onLock={lockDish}
+        onDays={() => setScreen('days')} onBack={() => setScreen('library')}
+      />
+    );
+  } else if (screen === 'days') {
+    body = <Week cards={cards} onDays={changeDays} onBack={() => setScreen('week')} />;
   } else {
     body = (
       <Library
         cards={cards}
+        todayPlan={todayPlan}
         unsent={connected && pushError ? { count: outbox.length, error: pushError } : null}
         maybeOut={maybeOut}
         nutrition={nutrition}

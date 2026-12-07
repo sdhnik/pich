@@ -1,0 +1,96 @@
+// План тижня (вкладка mealPlan) і чернетка генератора: перетворення між рядками таблиці,
+// слотами генератора й картками страв. Чисті функції.
+
+import { addDays, daysBetween, weekSlots } from './generator.js';
+
+const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
+const bool = (v) => ['true', '1', 'так'].includes(str(v).toLowerCase());
+
+export const SLOT_TITLE = { breakfast: 'Сніданок', lunchbox: 'Ланч-бокс', weekend: 'Вихідні' };
+
+/** Понеділок тижня, в якому лежить дата. */
+export function mondayOf(iso) {
+  const wd = new Date(`${iso}T12:00:00Z`).getUTCDay(); // 0 = неділя
+  return addDays(iso, -((wd + 6) % 7));
+}
+
+const MONTHS = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+/** «14–20 грудня» / «28 грудня – 3 січня». */
+export function weekLabel(weekStart) {
+  const end = addDays(weekStart, 6);
+  const [, m1, d1] = weekStart.split('-').map(Number);
+  const [, m2, d2] = end.split('-').map(Number);
+  return m1 === m2 ? `${d1}–${d2} ${MONTHS[m2 - 1]}` : `${d1} ${MONTHS[m1 - 1]} – ${d2} ${MONTHS[m2 - 1]}`;
+}
+
+/** Ключ картки страви за recipeId (страва без заготовок: етап порожній). */
+export const keyOf = (recipeId, cards) => {
+  const own = cards.find((c) => c.recipeId === recipeId && c.stages.length <= 1);
+  return own ? own.key : `${recipeId}/`;
+};
+
+/** Рядки mealPlan (+ ще не відправлені) → Map slotId → { recipeId, locked, status, date, slot }. */
+export function planIndex(rows = [], pending = []) {
+  const out = new Map();
+  for (const r of [...rows, ...pending]) {
+    const id = str(r.id) || `${str(r.date)}/${str(r.slot)}`;
+    if (!str(r.date) || !str(r.slot)) continue;
+    out.set(id, { id, date: str(r.date), slot: str(r.slot), recipeId: str(r.recipeId), locked: bool(r.locked), status: str(r.status) || 'planned' });
+  }
+  return out;
+}
+
+/** Підтверджений план тижня: { plan: { slotId: key }, locked: { slotId: true } } або null, якщо рядків немає. */
+export function weekFromIndex(index, weekStart, cards) {
+  const plan = {}; const locked = {};
+  let any = false;
+  for (const s of weekSlots(weekStart)) {
+    const r = index.get(s.id);
+    if (!r || !r.recipeId || r.status === 'dropped') continue;
+    any = true;
+    plan[s.id] = keyOf(r.recipeId, cards);
+    if (r.locked) locked[s.id] = true;
+  }
+  return any ? { plan, locked } : null;
+}
+
+/** Рядки для запису в mealPlan: усі слоти тижня з планом. */
+export function rowsOf(weekStart, plan, locked = {}, cards = []) {
+  const byKey = new Map(cards.map((c) => [c.key, c]));
+  return weekSlots(weekStart).filter((s) => plan[s.id]).map((s) => ({
+    id: s.id, date: s.date, slot: s.slot,
+    recipeId: byKey.get(plan[s.id])?.recipeId ?? plan[s.id].split('/')[0],
+    portion: '1', status: 'planned', locked: locked[s.id] ? 'true' : '',
+  }));
+}
+
+/**
+ * Страви на сьогодні з плану: картки в порядку слотів, або null — на сьогодні плану немає
+ * (тоді головний екран бере страви з поля «дні», як раніше).
+ */
+export function planToday(index, today, cards) {
+  const byKey = new Map(cards.map((c) => [c.key, c]));
+  const out = [];
+  for (const slot of ['breakfast', 'lunchbox', 'weekend']) {
+    const r = index.get(`${today}/${slot}`);
+    if (!r || !r.recipeId || r.status === 'dropped') continue;
+    const card = byKey.get(keyOf(r.recipeId, cards));
+    if (card) out.push(card);
+  }
+  return out.length ? out : null;
+}
+
+/** Слоти, які вже не міняються: дні до сьогодні (сьогоднішні теж — їх уже могли почати готувати). */
+export const pastSlots = (weekStart, today) => weekSlots(weekStart).filter((s) => daysBetween(today, s.date) <= 0).map((s) => s.id);
+
+/** Остання покупка кожного товару за журналом Комори: Map productId → дата. */
+export function lastBought(events = []) {
+  const undone = new Set(events.filter((e) => e.type === 'undone').map((e) => str(e.value)));
+  const out = new Map();
+  for (const e of events) {
+    if (e.type !== 'bought' || undone.has(str(e.id))) continue;
+    const pid = str(e.productId); const d = str(e.date);
+    if (pid && d && (!out.has(pid) || out.get(pid) < d)) out.set(pid, d);
+  }
+  return out;
+}

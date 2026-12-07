@@ -100,49 +100,59 @@ export function dishNeeds(dish, productRows) {
 // ——— Залишки й закупи ———
 
 /**
- * Один товар за тиждень: uses — [{ day, grams }] (day 1..7), home — грами вдома в день закупів.
- * Спершу йде те, що вдома, потім куплені упаковки. Упаковка живе до дня shelf (від закупів)
- * і openDays від відкриття. Повертає { packs, buyG, wasteG, freezeG, spoiledUses, leftG }.
+ * Один товар за тиждень: uses — [{ day, grams }] (day 1..7 від закупів).
+ * home — грами вдома в день закупів, homeExp — день (від закупів), до якого вони придатні
+ * (термін від дня покупки в Коморі; Infinity — не псується).
+ * Пачки: спершу домашні, потім куплені. Закрита пачка живе до свого терміну, відкрита — ще openDays
+ * від першої страви, що її бере. Що не доїдено вчасно — зайве (або в морозилку, якщо freezable).
+ * Повертає { packs, buyG, wasteG, freezeG, spoiledUses, leftG, need }.
  */
-export function simulateProduct(p, uses, home = 0) {
+export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
   const sorted = [...uses].sort((a, b) => a.day - b.day);
   const need = sorted.reduce((s, u) => s + u.grams, 0);
   const res = { packs: 0, buyG: 0, wasteG: 0, freezeG: 0, spoiledUses: 0, leftG: 0, need };
   if (!p?.packG) return { ...res, unknown: true };
-  let homeLeft = home;
+  const shelfEnd = p.shelf ?? Infinity;
   if (byWeight(p)) {
-    res.buyG = Math.max(0, need - home);
+    let homeLeft = home;
     for (const u of sorted) {
-      const fromHome = Math.min(homeLeft, u.grams); homeLeft -= fromHome;
-      if (u.grams > fromHome && p.shelf && u.day > p.shelf) res.spoiledUses += 1;
+      const fresh = u.day <= homeExp ? Math.min(homeLeft, u.grams) : 0;
+      homeLeft -= fresh;
+      if (u.grams > fresh) { res.buyG += u.grams - fresh; if (u.day > shelfEnd) res.spoiledUses += 1; }
     }
-    res.leftG = Math.max(0, homeLeft);
+    if (homeLeft > 0 && homeExp < 9) res.wasteG += homeLeft; else res.leftG = homeLeft;
     return res;
   }
-  let left = 0; let expires = Infinity;
-  const drop = () => {
-    if (left <= 0) return;
-    if (p.freezable) res.freezeG += left; else res.wasteG += left;
-    left = 0;
+  // Домашні пачки: цілі по packG і, можливо, неповна (її беремо першою).
+  const lots = [];
+  let rest = home;
+  while (rest > 1e-6) { const g = Math.min(p.packG, rest - Math.floor((rest - 1e-6) / p.packG) * p.packG); lots.push({ g, exp: homeExp, opened: false }); rest -= g; }
+  const drop = (lot) => {
+    if (lot.g <= 0) return;
+    if (p.freezable) res.freezeG += lot.g; else res.wasteG += lot.g;
+    lot.g = 0;
   };
+  const expiresOf = (lot) => (lot.opened ? lot.openExp : lot.exp);
   for (const u of sorted) {
     let g = u.grams;
-    const fromHome = Math.min(homeLeft, g); homeLeft -= fromHome; g -= fromHome;
-    if (g <= 0) continue;
-    if (p.shelf && u.day > p.shelf) res.spoiledUses += 1;
-    if (left > 0 && u.day > expires) drop();
-    while (g > 0) {
-      if (left <= 0) {
-        res.packs += 1; left = p.packG;
-        expires = Math.min(p.shelf ?? Infinity, p.open ? u.day + p.open - 1 : Infinity);
+    while (g > 1e-6) {
+      for (const lot of lots) if (lot.g > 0 && expiresOf(lot) < u.day) drop(lot);
+      let lot = lots.find((x) => x.g > 0 && x.opened) || lots.find((x) => x.g > 0);
+      if (!lot) {
+        res.packs += 1;
+        if (u.day > shelfEnd) res.spoiledUses += 1;
+        lot = { g: p.packG, exp: shelfEnd, opened: false };
+        lots.push(lot);
       }
-      const take = Math.min(left, g); left -= take; g -= take;
+      if (!lot.opened) { lot.opened = true; lot.openExp = Math.min(lot.exp, p.open ? u.day + p.open - 1 : Infinity); }
+      const take = Math.min(lot.g, g); lot.g -= take; g -= take;
     }
   }
-  // Після неділі: відкрите доживає до наступного тижня лише якщо не зіпсується до вівторка.
-  const carries = expires >= 9 && (!p.shelf || p.shelf > PERISHABLE_DAYS);
-  if (left > 0 && !carries) drop();
-  res.leftG = left + homeLeft;
+  // Після неділі: що не доживе до вівторка наступного тижня — зайве.
+  for (const lot of lots) {
+    if (lot.g <= 0) continue;
+    if (expiresOf(lot) < 9) drop(lot); else res.leftG += lot.g;
+  }
   res.buyG = res.packs * p.packG;
   return res;
 }
@@ -166,7 +176,7 @@ function usesOf(plan, ctx) {
 export function planProducts(plan, ctx) {
   const out = new Map();
   for (const [pid, uses] of usesOf(plan, ctx)) {
-    out.set(pid, simulateProduct(ctx.products.get(pid), uses, ctx.home.get(pid) || 0));
+    out.set(pid, simulateProduct(ctx.products.get(pid), uses, ctx.home.get(pid) || 0, ctx.homeExp.get(pid) ?? Infinity));
   }
   return out;
 }
@@ -238,7 +248,8 @@ function allowed(key, slot, plan, ctx) {
   // Швидкопсувне, якого вдома немає, не доживе до цього дня.
   for (const [pid] of ctx.needs.get(key) || []) {
     const p = ctx.products.get(pid);
-    if (p?.shelf && p.shelf <= PERISHABLE_DAYS && slot.day > p.shelf && !(ctx.home.get(pid) > 0)) return false;
+    const freshAtHome = ctx.home.get(pid) > 0 && slot.day <= (ctx.homeExp.get(pid) ?? Infinity);
+    if (p?.shelf && p.shelf <= PERISHABLE_DAYS && slot.day > p.shelf && !freshAtHome) return false;
   }
   return true;
 }
@@ -251,9 +262,10 @@ function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i += 1) 
  * Готує все, що потрібно пошуку.
  * dishes — картки з buildLibrary (лише страви без заготовок: багатоетапні поки не плануються).
  * recipes — рядки recipes (family, minDaysBetween, rating). products — рядки Комори.
- * home — Map<productId, грами вдома на день закупів>. cooklog — рядки журналу (at, recipeId).
+ * home — Map<productId, грами вдома на день закупів>; bought — Map<productId, дата останньої покупки>
+ * (з неї рахується термін домашнього запасу). cooklog — рядки журналу (at, recipeId).
  */
-export function makeContext({ weekStart, dishes = [], recipes = [], products = [], home = new Map(), cooklog = [], seed = 0 }) {
+export function makeContext({ weekStart, dishes = [], recipes = [], products = [], home = new Map(), bought = new Map(), cooklog = [], seed = 0 }) {
   const productRows = new Map(products.map((r) => [str(r.id), r]));
   const prod = new Map(products.map((r) => [str(r.id), parseGenProduct(r)]));
   const meta = new Map(recipes.map((r) => [str(r.id), {
@@ -266,8 +278,14 @@ export function makeContext({ weekStart, dishes = [], recipes = [], products = [
     const id = str(r.recipeId);
     if (id && date && (!lastCooked.has(id) || lastCooked.get(id) < date)) lastCooked.set(id, date);
   }
+  const shopDate = addDays(weekStart, -1);
+  const homeExp = new Map();
+  for (const [pid, date] of bought) {
+    const p = prod.get(pid);
+    if (p?.shelf && date) homeExp.set(pid, daysBetween(shopDate, date) + p.shelf);
+  }
   return {
-    weekStart, slots: weekSlots(weekStart), products: prod, meta, home, lastCooked,
+    weekStart, slots: weekSlots(weekStart), products: prod, meta, home, homeExp, lastCooked,
     dishes: new Map(plannable.map((d) => [d.key, d])),
     needs: new Map(plannable.map((d) => [d.key, dishNeeds(d, productRows)])),
     jitter: (key) => (seed ? ((hashStr(`${seed}:${key}`) % 1000) / 1000) * W.jitter : 0),
@@ -277,12 +295,13 @@ export function makeContext({ weekStart, dishes = [], recipes = [], products = [
 const candidatesFor = (slot, ctx) => [...ctx.dishes.values()].filter((d) => d.category === slot.slot).map((d) => d.key);
 
 /**
- * Складає тиждень. locked — { slotId: dishKey }, ці слоти не міняються.
+ * Складає тиждень. locked — { slotId: dishKey }, ці слоти не міняються; skip — слоти, що лишаються
+ * як є (минулі дні тижня).
  * Повертає { plan: { slotId: dishKey }, score }.
  */
-export function generateWeek(ctx, { locked = {}, passes = 4 } = {}) {
+export function generateWeek(ctx, { locked = {}, skip = [], passes = 4 } = {}) {
   const plan = { ...locked };
-  const free = ctx.slots.filter((s) => !locked[s.id]);
+  const free = ctx.slots.filter((s) => !locked[s.id] && !skip.includes(s.id));
   // Жадібно: спершу слоти з найменшим вибором.
   const order = [...free].sort((a, b) => candidatesFor(a, ctx).length - candidatesFor(b, ctx).length || a.day - b.day);
   for (const slot of order) {

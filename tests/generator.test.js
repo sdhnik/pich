@@ -50,6 +50,22 @@ describe('залишок упаковки', () => {
   it('довге зберігання: решта лишається на наступні тижні', () => {
     expect(simulateProduct(parseGenProduct(P('pasta', { packSize: 500 })), [{ day: 1, grams: 100 }])).toMatchObject({ wasteG: 0, leftG: 400 });
   });
+  it('домашні пачки: термін від дня покупки, відкривається з першої страви', () => {
+    const quark = parseGenProduct(P('quark', { packSize: 250, shelfLifeDays: 5, openDays: 3, storage: 'fridge' }));
+    // 3 пачки вдома, придатні до середи (день 3): дві страви в пн і вт беруть одну пачку, решта псується.
+    const r = simulateProduct(quark, [{ day: 1, grams: 125 }, { day: 2, grams: 125 }], 750, 3);
+    expect(r).toMatchObject({ packs: 0, wasteG: 500 });
+    // страва в четвер — домашні вже зіпсовані, треба купити нову, а свіжа пачка живе лише 5 днів від неділі
+    const late = simulateProduct(quark, [{ day: 4, grams: 125 }], 750, 3);
+    expect(late.packs).toBe(1);
+    expect(late.wasteG).toBe(750 + 125);
+  });
+  it('відкрита домашня пачка живе openDays, наступна страва відкриває другу', () => {
+    const quark = parseGenProduct(P('quark', { packSize: 250, shelfLifeDays: 14, openDays: 3, storage: 'fridge' }));
+    const r = simulateProduct(quark, [{ day: 1, grams: 100 }, { day: 5, grams: 100 }], 500, 14);
+    expect(r.packs).toBe(0);
+    expect(r.wasteG).toBe(150 + 150); // залишки обох відкритих пачок
+  });
   it('штуки без ваги штуки — невідомо', () => {
     expect(simulateProduct(parseGenProduct(P('x', { unit: 'pcs' })), [{ day: 1, grams: 1 }]).unknown).toBe(true);
   });
@@ -126,6 +142,13 @@ describe('складання тижня', () => {
     const bf1 = ctx.slots.find((s) => plan[s.id] === 'bf1/');
     if (bf1) expect(bf1.date >= '2026-12-22').toBe(true);
     expect(ctx.slots.filter((s) => plan[s.id] === 'bf1/' && s.date < '2026-12-22')).toHaveLength(0);
+  });
+  it('швидкопсувне вдома, куплене давно, не стоїть на кінець тижня', () => {
+    // лосось куплено в суботу (за день до закупів), живе 2 дні → придатний лише в понеділок
+    const ctx = ctxOf({ home: new Map([['salmon', 300]]), bought: new Map([['salmon', '2026-12-12']]) });
+    expect(ctx.homeExp.get('salmon')).toBe(1);
+    const { plan } = generateWeek(ctx);
+    for (const s of ctx.slots) if (s.day > 2) expect(plan[s.id]).not.toBe('fish/');
   });
   it('доїдає те, що вдома', () => {
     const ctx = ctxOf({ home: new Map([['beans', 400]]) });
