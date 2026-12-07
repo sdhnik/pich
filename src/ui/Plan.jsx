@@ -60,7 +60,7 @@ function SlotDialog({ slot, card, locked, alts, all, onSwap, onLock, onClose }) 
  * weeks — [{ weekStart, title, label }], shown — weekStart, view — { plan, locked, draft, summary } або null.
  * past — Set слотів, що вже не міняються.
  */
-export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onDiscard, onSwap, onLock, onDays, onBack }) {
+export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onDays, onBack }) {
   const [slotOpen, setSlotOpen] = useState(null);
   const byKey = new Map(cards.map((c) => [c.key, c]));
   const slots = weekSlots(shown);
@@ -142,6 +142,12 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
                   <button class="btn soft" onClick={onDiscard}>Скасувати</button>
                   <button class="btn soft" disabled={busy} onClick={onGenerate}>{busy ? 'Складаю…' : 'Скласти ще раз'}</button>
                   <button class="btn accent" onClick={onConfirm}>Підтвердити тиждень</button>
+                </>
+              ) : view.fromDays ? (
+                <>
+                  <span class="plan-ok">Тиждень за звичними днями страв</span>
+                  <button class="btn soft" disabled={busy} onClick={onGenerate}>{busy ? 'Складаю…' : 'Скласти заново'}</button>
+                  <button class="btn accent" onClick={onSaveDays}>Зберегти як план</button>
                 </>
               ) : (
                 <>

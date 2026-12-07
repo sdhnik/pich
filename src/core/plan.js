@@ -94,3 +94,18 @@ export function lastBought(events = []) {
   }
   return out;
 }
+
+/**
+ * Тиждень за звичними днями страв (поле «дні»), як його показував екран до генератора:
+ * { slotId: key } або null, якщо в цьому тижні жодна страва не стоїть на своєму дні.
+ * Страва йде в слот свого розділу; зайві страви одного розділу в той самий день пропускаються.
+ */
+export function daysWeek(weekStart, cards) {
+  const plan = {};
+  for (const s of weekSlots(weekStart)) {
+    const wd = new Date(`${s.date}T12:00:00Z`).getUTCDay();
+    const c = cards.find((x) => x.category === s.slot && x.stages.length <= 1 && (x.days || []).includes(wd));
+    if (c) plan[s.id] = c.key;
+  }
+  return Object.keys(plan).length ? plan : null;
+}

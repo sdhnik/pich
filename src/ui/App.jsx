@@ -16,7 +16,7 @@ import { Library } from './Library.jsx';
 import { Week } from './Week.jsx';
 import { Plan } from './Plan.jsx';
 import { makeContext, generateWeek, alternatives as altOf, planSummary, homeGrams } from '../core/generator.js';
-import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, mondayOf, weekLabel } from '../core/plan.js';
+import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, mondayOf, weekLabel } from '../core/plan.js';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
 import { Finish } from './Finish.jsx';
@@ -238,8 +238,8 @@ export function App() {
     { weekStart: thisWeek, title: 'Цей тиждень', label: weekLabel(thisWeek) },
     { weekStart: addWeek(thisWeek), title: 'Наступний', label: weekLabel(addWeek(thisWeek)) },
   ];
-  // Показуємо: вибраний, інакше тиждень з чернеткою, інакше цей, якщо на нього є план, інакше наступний.
-  const shown = shownWeek || draft?.weekStart || (weekFromIndex(planIdx, thisWeek, cards) ? thisWeek : weeks[1].weekStart);
+  // Показуємо: вибраний, інакше тиждень з чернеткою, інакше наступний, якщо на нього вже є план, інакше цей.
+  const shown = shownWeek || draft?.weekStart || (weekFromIndex(planIdx, weeks[1].weekStart, cards) ? weeks[1].weekStart : thisWeek);
   const genCtx = useMemo(() => {
     if (!view || screen !== 'week') return null;
     const products = rows.demo ? [] : rows.products || [];
@@ -252,11 +252,14 @@ export function App() {
   }, [view, cards, shown, today, screen, draft?.seed]);
   const confirmed = useMemo(() => weekFromIndex(planIdx, shown, cards), [planIdx, shown, cards]);
   const past = useMemo(() => new Set(shown <= today ? pastSlots(shown, today) : []), [shown, today]);
+  // Без підтвердженого плану тиждень — це звичні дні страв (так Піч працювала до генератора).
+  const fromDays = useMemo(() => daysWeek(shown, cards), [shown, cards]);
   const planView = useMemo(() => {
     if (!genCtx) return null;
-    const base = draft?.weekStart === shown ? { ...draft, draft: true } : confirmed ? { ...confirmed, draft: false } : null;
+    const base = draft?.weekStart === shown ? { ...draft, draft: true } : confirmed ? { ...confirmed, draft: false }
+      : fromDays ? { plan: fromDays, locked: {}, draft: false, fromDays: true } : null;
     return base && { ...base, summary: planSummary(base.plan, genCtx) };
-  }, [genCtx, draft, confirmed, shown]);
+  }, [genCtx, draft, confirmed, fromDays, shown]);
 
   function setDraft(d) {
     setDraftState(d);
@@ -307,7 +310,7 @@ export function App() {
   function swapDish(slotId, key) {
     if (draft?.weekStart === shown) return setDraft({ ...draft, plan: { ...draft.plan, [slotId]: key } });
     if (confirmed) return writePlan(rowsOf(shown, { [slotId]: key }, confirmed.locked, cards));
-    return setDraft({ weekStart: shown, plan: { [slotId]: key }, locked: {}, seed: 0 });
+    return setDraft({ weekStart: shown, plan: { ...(fromDays || {}), [slotId]: key }, locked: {}, seed: 0 });
   }
 
   function lockDish(slotId, on) {
@@ -316,6 +319,7 @@ export function App() {
       return setDraft({ ...draft, locked });
     }
     if (confirmed) return writePlan(rowsOf(shown, { [slotId]: confirmed.plan[slotId] }, on ? { [slotId]: true } : {}, cards));
+    if (fromDays) return setDraft({ weekStart: shown, plan: fromDays, locked: on ? { [slotId]: true } : {}, seed: 0 });
     return null;
   }
 
@@ -445,7 +449,7 @@ export function App() {
       <Plan
         weeks={weeks} shown={shown} onShow={setShownWeek} view={planView} past={past} today={today} cards={cards} busy={genBusy}
         alternatives={(id) => (planView && genCtx ? altOf(planView.plan, id, genCtx) : [])}
-        onGenerate={generate} onConfirm={confirmPlan} onDiscard={() => setDraft(null)} onSwap={swapDish} onLock={lockDish}
+        onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards))} onDiscard={() => setDraft(null)} onSwap={swapDish} onLock={lockDish}
         onDays={() => setScreen('days')} onBack={() => setScreen('library')}
       />
     );
