@@ -1,0 +1,166 @@
+// Генератор меню (етап 6): слоти, залишки упаковок, фільтри й пошук.
+import { describe, it, expect } from 'vitest';
+import { buildLibrary } from '../src/core/recipes.js';
+import {
+  weekSlots, nextWeekStart, parseGenProduct, simulateProduct, makeContext, generateWeek, alternatives, planSummary, homeGrams,
+} from '../src/core/generator.js';
+import { stockUnits } from '../src/core/stock.js';
+
+const P = (id, extra = {}) => ({ id, name: id, unit: 'g', packType: 'package', packSize: 200, storage: 'cupboard', ...extra });
+
+describe('тиждень і слоти', () => {
+  it('пн–пт сніданок і ланч-бокс, сб–нд сніданок і страва вихідних', () => {
+    const s = weekSlots('2026-12-14');
+    expect(s).toHaveLength(14);
+    expect(s[0]).toEqual({ id: '2026-12-14/breakfast', date: '2026-12-14', day: 1, slot: 'breakfast' });
+    expect(s.filter((x) => x.slot === 'weekend').map((x) => x.date)).toEqual(['2026-12-19', '2026-12-20']);
+  });
+  it('наступний тиждень починається в понеділок', () => {
+    expect(nextWeekStart('2026-12-13')).toBe('2026-12-14'); // неділя → завтра
+    expect(nextWeekStart('2026-12-12')).toBe('2026-12-14'); // субота
+    expect(nextWeekStart('2026-12-14')).toBe('2026-12-21'); // понеділок → наступний
+  });
+});
+
+describe('залишок упаковки', () => {
+  const fish = parseGenProduct(P('fish', { packSize: 400, shelfLifeDays: 2, storage: 'fridge' }));
+  it('швидкопсувне: решта упаковки псується', () => {
+    const r = simulateProduct(fish, [{ day: 1, grams: 150 }]);
+    expect(r).toMatchObject({ packs: 1, buyG: 400, wasteG: 250, spoiledUses: 0 });
+  });
+  it('страва після терміну — порушення', () => {
+    expect(simulateProduct(fish, [{ day: 3, grams: 150 }]).spoiledUses).toBe(1);
+  });
+  it('можна заморозити — залишок іде в морозилку', () => {
+    const p = parseGenProduct(P('m', { packSize: 500, shelfLifeDays: 3, freezable: 'true' }));
+    expect(simulateProduct(p, [{ day: 1, grams: 200 }])).toMatchObject({ wasteG: 0, freezeG: 300 });
+  });
+  it('відкрита банка живе openDays: пізнє використання відкриває нову', () => {
+    const jar = parseGenProduct(P('coco', { packSize: 400, unit: 'ml', openDays: 3 }));
+    const r = simulateProduct(jar, [{ day: 1, grams: 200 }, { day: 5, grams: 200 }]);
+    expect(r.packs).toBe(2);
+    expect(r.wasteG).toBe(400);
+    expect(simulateProduct(jar, [{ day: 1, grams: 200 }, { day: 3, grams: 200 }])).toMatchObject({ packs: 1, wasteG: 0 });
+  });
+  it('спершу те, що вдома; на вагу — рівно скільки треба', () => {
+    expect(simulateProduct(parseGenProduct(P('rice', { packSize: 500 })), [{ day: 2, grams: 300 }], 400)).toMatchObject({ packs: 0, buyG: 0 });
+    const w = parseGenProduct(P('pot', { packType: 'weight', unit: 'kg', packSize: 1 }));
+    expect(simulateProduct(w, [{ day: 1, grams: 300 }])).toMatchObject({ buyG: 300, wasteG: 0 });
+  });
+  it('довге зберігання: решта лишається на наступні тижні', () => {
+    expect(simulateProduct(parseGenProduct(P('pasta', { packSize: 500 })), [{ day: 1, grams: 100 }])).toMatchObject({ wasteG: 0, leftG: 400 });
+  });
+  it('штуки без ваги штуки — невідомо', () => {
+    expect(simulateProduct(parseGenProduct(P('x', { unit: 'pcs' })), [{ day: 1, grams: 1 }]).unknown).toBe(true);
+  });
+});
+
+// Маленька бібліотека: 8 сніданків, 6 ланч-боксів, 3 на вихідні.
+function rows() {
+  const recipes = []; const ingredients = [];
+  const add = (id, category, ings, extra = {}) => {
+    recipes.push({ id, name: id, category, minDaysBetween: '7', ...extra });
+    ings.forEach(([productId, grams], i) => ingredients.push({ recipeId: id, order: i, productId, name: productId, grams: String(grams) }));
+  };
+  for (let i = 1; i <= 8; i += 1) add(`bf${i}`, 'breakfast', [['oats', 50], [`fruit${i}`, 100]]);
+  add('feta1', 'lunchbox', [['feta', 100], ['rice', 80]]);
+  add('feta2', 'lunchbox', [['feta', 100], ['pasta', 80]]);
+  add('fish', 'lunchbox', [['salmon', 150], ['rice', 80]]);
+  add('ball1', 'lunchbox', [['mince', 150], ['rice', 80]], { family: 'meatballs' });
+  add('ball2', 'lunchbox', [['mince', 150], ['pasta', 80]], { family: 'meatballs' });
+  add('beans', 'lunchbox', [['beans', 200], ['rice', 80]]);
+  add('veg', 'lunchbox', [['zucchini', 200], ['pasta', 80]]);
+  for (let i = 1; i <= 3; i += 1) add(`we${i}`, 'weekend', [['flour', 100], [`fruit${i}`, 100]]);
+  const products = [
+    P('oats', { packSize: 500 }), P('rice', { packSize: 1, unit: 'kg' }), P('pasta', { packSize: 500 }), P('flour', { packSize: 1, unit: 'kg' }),
+    P('feta', { packSize: 200, shelfLifeDays: 14, openDays: 5, storage: 'fridge' }),
+    P('salmon', { packSize: 300, shelfLifeDays: 2, storage: 'fridge' }),
+    P('mince', { packSize: 300, shelfLifeDays: 2, storage: 'fridge', freezable: 'true' }),
+    P('beans', { packSize: 400, openDays: 3 }), P('zucchini', { packType: 'weight', unit: 'kg', packSize: 1, shelfLifeDays: 7 }),
+    ...Array.from({ length: 8 }, (_, i) => P(`fruit${i + 1}`, { packType: 'weight', unit: 'g', packSize: 100 })),
+  ];
+  return { recipes, ingredients, products };
+}
+
+function ctxOf(extra = {}) {
+  const r = rows();
+  const dishes = buildLibrary({ ...r, steps: [] });
+  return makeContext({ weekStart: '2026-12-14', dishes, recipes: r.recipes, products: r.products, ...extra });
+}
+const names = (plan, ctx, slot) => ctx.slots.filter((s) => s.slot === slot).map((s) => ctx.dishes.get(plan[s.id])?.recipeId);
+
+describe('складання тижня', () => {
+  it('усі слоти заповнені, страва не повторюється, одна родина раз на тиждень', () => {
+    const ctx = ctxOf();
+    const { plan } = generateWeek(ctx);
+    expect(Object.keys(plan)).toHaveLength(14);
+    const all = Object.values(plan);
+    expect(new Set(all).size).toBe(14);
+    const lunch = names(plan, ctx, 'lunchbox');
+    expect(lunch.filter((x) => x.startsWith('ball')).length).toBeLessThanOrEqual(1);
+  });
+  it('риба (2 дні) — лише в пн або вт', () => {
+    const ctx = ctxOf();
+    const { plan } = generateWeek(ctx);
+    for (const s of ctx.slots) if (s.day > 2) expect(plan[s.id]).not.toBe('fish/');
+    const alt = alternatives(plan, '2026-12-17/lunchbox', ctx, 10).map((a) => a.key);
+    expect(alt).not.toContain('fish/');
+  });
+  it('фету купують під дві страви поспіль, без залишку', () => {
+    const ctx = ctxOf();
+    const { plan } = generateWeek(ctx);
+    const days = ctx.slots.filter((s) => ['feta1/', 'feta2/'].includes(plan[s.id])).map((s) => s.day);
+    expect(days).toHaveLength(2); // фета смачна: одна страва без другої лишила б пів упаковки
+    expect(Math.abs(days[0] - days[1])).toBeLessThan(5);
+    expect(planSummary(plan, ctx).waste.find((w) => w.productId === 'feta')).toBeUndefined();
+  });
+  it('закріплена страва лишається на своєму місці', () => {
+    const ctx = ctxOf();
+    const { plan } = generateWeek(ctx, { locked: { '2026-12-20/weekend': 'we3/' } });
+    expect(plan['2026-12-20/weekend']).toBe('we3/');
+    expect(names(plan, ctx, 'weekend').filter((x) => x === 'we3')).toHaveLength(1);
+  });
+  it('журнал готування: страва, зварена 3 дні тому, не повертається (раз на 7 днів)', () => {
+    const ctx = ctxOf({ cooklog: [{ at: '2026-12-15T07:00:00Z', recipeId: 'bf1' }] });
+    const { plan } = generateWeek(ctx);
+    const bf1 = ctx.slots.find((s) => plan[s.id] === 'bf1/');
+    if (bf1) expect(bf1.date >= '2026-12-22').toBe(true);
+    expect(ctx.slots.filter((s) => plan[s.id] === 'bf1/' && s.date < '2026-12-22')).toHaveLength(0);
+  });
+  it('доїдає те, що вдома', () => {
+    const ctx = ctxOf({ home: new Map([['beans', 400]]) });
+    const { plan } = generateWeek(ctx);
+    expect(Object.values(plan)).toContain('beans/');
+  });
+  it('три заміни для слоту, без поточної страви', () => {
+    const ctx = ctxOf();
+    const { plan } = generateWeek(ctx);
+    const alt = alternatives(plan, '2026-12-14/breakfast', ctx);
+    expect(alt.length).toBeLessThanOrEqual(3);
+    expect(alt.map((a) => a.key)).not.toContain(plan['2026-12-14/breakfast']);
+    for (const a of alt) expect(ctx.dishes.get(a.key).category).toBe('breakfast');
+  });
+  it('список закупів: цілі упаковки в одиницях Комори', () => {
+    const ctx = ctxOf();
+    const plan = { '2026-12-14/lunchbox': 'feta1/', '2026-12-15/lunchbox': 'feta2/' };
+    const s = planSummary(plan, ctx);
+    expect(s.buy.find((b) => b.productId === 'feta')).toMatchObject({ packs: 1, qty: 200, unit: 'g' });
+    expect(s.buy.find((b) => b.productId === 'rice')).toMatchObject({ packs: 1, qty: 1, unit: 'kg' });
+  });
+  it('різні запуски дають різний тиждень', () => {
+    const a = generateWeek(ctxOf({ seed: 1 })).plan;
+    const b = generateWeek(ctxOf({ seed: 2 })).plan;
+    const c = generateWeek(ctxOf({ seed: 3 })).plan;
+    expect(JSON.stringify(a) !== JSON.stringify(b) || JSON.stringify(a) !== JSON.stringify(c)).toBe(true);
+  });
+});
+
+describe('запаси з Комори', () => {
+  it('залишок у грамах на день закупів', () => {
+    const products = [P('rice', { packSize: 1, unit: 'kg', daysPerPack: 100 })];
+    const units = stockUnits(products, [{ id: 'e1', date: '2026-12-01', productId: 'rice', type: 'bought', value: '1' }], '2026-12-13');
+    const g = homeGrams(products, units).get('rice');
+    expect(g).toBeGreaterThan(800);
+    expect(g).toBeLessThan(1000);
+  });
+});

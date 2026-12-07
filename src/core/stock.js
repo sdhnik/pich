@@ -120,3 +120,21 @@ export function outOfStock(productRows = [], events = [], today = todayISO()) {
   }
   return out;
 }
+
+/** Залишок кожного товару (одиниці Комори) на дату; невідоме не потрапляє в Map. Для генератора меню. */
+export function stockUnits(productRows = [], events = [], date = todayISO()) {
+  const byProduct = new Map();
+  for (const e of events) {
+    if (!e || !e.productId) continue;
+    if (!byProduct.has(e.productId)) byProduct.set(e.productId, []);
+    byProduct.get(e.productId).push({ ...e, value: e.value === '' ? null : e.value });
+  }
+  const out = new Map();
+  for (const row of productRows) {
+    const p = parseProduct(row);
+    if (p.archived || !byProduct.has(p.id)) continue;
+    const { stock } = replay(p, byProduct.get(p.id), date);
+    if (stock !== null && stock > 0) out.set(p.id, stock);
+  }
+  return out;
+}
