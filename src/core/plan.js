@@ -128,7 +128,9 @@ export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = ne
     const qty = Math.round((r.fromBuyG / p.perUnit) * 100) / 100;
     if (!(qty > 0)) continue;
     seen.add(pid);
-    out.push({ id: `${weekStart}/${pid}`, productId: pid, qty: String(qty), reason: 'plan', forWeek: weekStart, status: 'open', createdAt: now, updatedAt: now });
+    // need — уся потреба плану: Комора порівнює її зі своїм живим запасом (товари довгого зберігання).
+    const need = Math.round((r.need / p.perUnit) * 100) / 100;
+    out.push({ id: `${weekStart}/${pid}`, productId: pid, qty: String(qty), need: String(need), reason: 'plan', forWeek: weekStart, status: 'open', createdAt: now, updatedAt: now });
   }
   for (const r of old) {
     if (str(r.forWeek) !== weekStart || str(r.status) === 'dropped' || seen.has(str(r.productId))) continue;

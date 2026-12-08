@@ -252,17 +252,18 @@ export function App() {
   };
   const genCtx = useMemo(() => (view && screen === 'week' ? ctxFor(shown, draft?.seed || 0) : null), [view, cards, shown, today, screen, draft?.seed]);
 
-  // План наступного тижня, підтверджений до Печі 0.10, ще не має закупів для Комори: дораховуємо раз, самі.
+  // План наступного тижня без закупів для Комори (підтверджений до Печі 0.10) або із закупами без need
+  // (до 0.10.2): дораховуємо раз, самі.
   const autoBuy = useRef('');
   useEffect(() => {
     if (!view || rows.demo || !account.sheetId) return;
     const week = addWeek(thisWeek);
     const plan = weekFromIndex(planIdx, week, cards);
     if (!plan || autoBuy.current === week) return;
-    const has = [...(rows.buyRequests || []), ...pending('buy')].some((r) => String(r.forWeek) === week);
-    if (has) return;
+    const old = [...(rows.buyRequests || []), ...pending('buy')].filter((r) => String(r.forWeek) === week);
+    if (old.length && old.every((r) => r.need !== undefined && r.need !== '' || r.status === 'dropped')) return;
     autoBuy.current = week;
-    const buys = requestsOf(week, plan.plan, ctxFor(week));
+    const buys = requestsOf(week, plan.plan, ctxFor(week), { old });
     if (buys.length) enqueue(buys.map((data) => ({ kind: 'buy', data }))).then(() => flush());
   }, [view, planIdx, cards, thisWeek, account.sheetId]);
   const confirmed = useMemo(() => weekFromIndex(planIdx, shown, cards), [planIdx, shown, cards]);
