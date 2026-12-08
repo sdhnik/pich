@@ -124,7 +124,7 @@ export function dishNeeds(dish, productRows) {
 export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
   const sorted = [...uses].sort((a, b) => a.day - b.day);
   const need = sorted.reduce((s, u) => s + u.grams, 0);
-  const res = { packs: 0, buyG: 0, wasteG: 0, freezeG: 0, spoiledUses: 0, frozenUses: 0, leftG: 0, need };
+  const res = { packs: 0, buyG: 0, wasteG: 0, freezeG: 0, spoiledUses: 0, frozenUses: 0, leftG: 0, need, fromBuyG: 0 };
   if (!p?.packG) return { ...res, unknown: true };
   const shelfEnd = p.shelf ?? Infinity;
   if (byWeight(p)) {
@@ -132,7 +132,7 @@ export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
     for (const u of sorted) {
       const fresh = u.day <= homeExp ? Math.min(homeLeft, u.grams) : 0;
       homeLeft -= fresh;
-      if (u.grams > fresh) { res.buyG += u.grams - fresh; if (u.day > shelfEnd) res.spoiledUses += 1; }
+      if (u.grams > fresh) { res.buyG += u.grams - fresh; res.fromBuyG += u.grams - fresh; if (u.day > shelfEnd) res.spoiledUses += 1; }
     }
     if (homeLeft > 0 && homeExp < 9) res.wasteG += homeLeft; else res.leftG = homeLeft;
     return res;
@@ -159,7 +159,7 @@ export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
         // Не доживе до цього дня: можна заморозити одразу після закупів (м'ясо, риба, хліб) — інакше порушення.
         const frozen = u.day > shelfEnd && p.freezable;
         if (u.day > shelfEnd) { if (frozen) res.frozenUses += 1; else res.spoiledUses += 1; }
-        lot = { g: p.packG, exp: frozen ? Infinity : shelfEnd, opened: false, frozen };
+        lot = { g: p.packG, exp: frozen ? Infinity : shelfEnd, opened: false, frozen, bought: true };
         lots.push(lot);
       }
       if (!lot.opened) {
@@ -169,6 +169,7 @@ export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
         lot.openExp = Math.min(lot.exp, life ? u.day + life - 1 : Infinity);
       }
       const take = Math.min(lot.g, g); lot.g -= take; g -= take;
+      if (lot.bought) res.fromBuyG += take;
     }
   }
   // Після неділі: що не доживе до вівторка наступного тижня — зайве.

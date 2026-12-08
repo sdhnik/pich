@@ -5,6 +5,7 @@ import {
   weekSlots, nextWeekStart, parseGenProduct, simulateProduct, makeContext, generateWeek, alternatives, planSummary, homeGrams,
 } from '../src/core/generator.js';
 import { stockUnits } from '../src/core/stock.js';
+import { requestsOf } from '../src/core/plan.js';
 
 const P = (id, extra = {}) => ({ id, name: id, unit: 'g', packType: 'package', packSize: 200, storage: 'cupboard', ...extra });
 
@@ -192,6 +193,25 @@ describe('складання тижня', () => {
     const b = generateWeek(ctxOf({ seed: 2 })).plan;
     const c = generateWeek(ctxOf({ seed: 3 })).plan;
     expect(JSON.stringify(a) !== JSON.stringify(b) || JSON.stringify(a) !== JSON.stringify(c)).toBe(true);
+  });
+});
+
+describe('запити на покупку під план', () => {
+  it('скільки докупити до того, що вдома, в одиницях Комори; зайве з минулого плану — dropped', () => {
+    const ctx = ctxOf({ home: new Map([['rice', 50]]) });
+    const plan = { '2026-12-14/lunchbox': 'feta1/', '2026-12-15/lunchbox': 'feta2/' };
+    const old = [{ id: '2026-12-14/salmon', productId: 'salmon', qty: '0.3', forWeek: '2026-12-14', status: 'open' }];
+    const rows = requestsOf('2026-12-14', plan, ctx, { old, now: 'T' });
+    const by = Object.fromEntries(rows.map((r) => [r.productId, r]));
+    expect(by.feta).toMatchObject({ id: '2026-12-14/feta', qty: '200', reason: 'plan', forWeek: '2026-12-14', status: 'open' });
+    expect(by.rice.qty).toBe('0.03'); // 80 г треба, 50 вдома → 30 г = 0,03 кг
+    expect(by.pasta.qty).toBe('80');
+    expect(by.salmon).toMatchObject({ status: 'dropped' });
+  });
+  it('минулі слоти не рахуються', () => {
+    const ctx = ctxOf();
+    const rows = requestsOf('2026-12-14', { '2026-12-14/lunchbox': 'feta1/' }, ctx, { skip: ['2026-12-14/lunchbox'] });
+    expect(rows).toEqual([]);
   });
 });
 

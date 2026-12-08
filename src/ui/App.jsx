@@ -16,7 +16,7 @@ import { Library } from './Library.jsx';
 import { Week } from './Week.jsx';
 import { Plan } from './Plan.jsx';
 import { makeContext, generateWeek, alternatives as altOf, planSummary, homeGrams } from '../core/generator.js';
-import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, mondayOf, weekLabel } from '../core/plan.js';
+import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, requestsOf, mondayOf, weekLabel } from '../core/plan.js';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
 import { Finish } from './Finish.jsx';
@@ -117,9 +117,10 @@ export function App() {
         const sets = sent.filter((o) => o.kind === 'set').map((o) => o.data);
         const days = sent.filter((o) => o.kind === 'days').map((o) => o.data);
         const planRows = sent.filter((o) => o.kind === 'plan').map((o) => o.data);
-        if (rowsRef.current && (links.length || sets.length || days.length || planRows.length)) {
+        const buyRows = sent.filter((o) => o.kind === 'buy').map((o) => o.data);
+        if (rowsRef.current && (links.length || sets.length || days.length || planRows.length || buyRows.length)) {
           const r = rowsRef.current;
-          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days), mealPlan: mergePlan(r.mealPlan || [], planRows) };
+          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days), mealPlan: mergePlan(r.mealPlan || [], planRows), buyRequests: mergePlan(r.buyRequests || [], buyRows) };
           rowsRef.current = next;
           setRows(next);
           await setMeta('rows', next);
@@ -283,7 +284,11 @@ export function App() {
     }, 30);
   }
 
-  async function writePlan(rowsToWrite) {
+  /** План тижня в таблицю разом із запитами на покупку під нього (Комора купує лише те, чого бракує). */
+  async function writePlan(rowsToWrite, fullPlan) {
+    const buys = fullPlan && genCtx && !rowsRef.current?.demo
+      ? requestsOf(shown, fullPlan, genCtx, { skip: [...past], old: mergePlan(rowsRef.current?.buyRequests || [], pending('buy')) })
+      : [];
     if (rowsRef.current?.demo) {
       const next = { ...rowsRef.current, mealPlan: mergePlan(rowsRef.current.mealPlan || [], rowsToWrite) };
       rowsRef.current = next;
@@ -291,7 +296,7 @@ export function App() {
       await setMeta('rows', next);
       return;
     }
-    await enqueue(rowsToWrite.map((data) => ({ kind: 'plan', data })));
+    await enqueue([...rowsToWrite.map((data) => ({ kind: 'plan', data })), ...buys.map((data) => ({ kind: 'buy', data }))]);
     flush();
   }
 
@@ -303,13 +308,13 @@ export function App() {
     for (const id of Object.keys(old?.plan || {})) {
       if (!draft.plan[id]) { const [date, slot] = id.split('/'); toWrite.push({ id, date, slot, recipeId: '', portion: '', status: 'dropped', locked: '' }); }
     }
-    await writePlan(toWrite);
+    await writePlan(toWrite, draft.plan);
     await setDraft(null);
   }
 
   function swapDish(slotId, key) {
     if (draft?.weekStart === shown) return setDraft({ ...draft, plan: { ...draft.plan, [slotId]: key } });
-    if (confirmed) return writePlan(rowsOf(shown, { [slotId]: key }, confirmed.locked, cards));
+    if (confirmed) return writePlan(rowsOf(shown, { [slotId]: key }, confirmed.locked, cards), { ...confirmed.plan, [slotId]: key });
     return setDraft({ weekStart: shown, plan: { ...(fromDays || {}), [slotId]: key }, locked: {}, seed: 0 });
   }
 
@@ -449,7 +454,7 @@ export function App() {
       <Plan
         weeks={weeks} shown={shown} onShow={setShownWeek} view={planView} past={past} today={today} cards={cards} busy={genBusy}
         alternatives={(id) => (planView && genCtx ? altOf(planView.plan, id, genCtx) : [])}
-        onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards))} onDiscard={() => setDraft(null)} onSwap={swapDish} onLock={lockDish}
+        onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards), fromDays)} onDiscard={() => setDraft(null)} onSwap={swapDish} onLock={lockDish}
         onDays={() => setScreen('days')} onBack={() => setScreen('library')}
       />
     );

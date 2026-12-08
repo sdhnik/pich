@@ -1,7 +1,7 @@
 // План тижня (вкладка mealPlan) і чернетка генератора: перетворення між рядками таблиці,
 // слотами генератора й картками страв. Чисті функції.
 
-import { addDays, daysBetween, weekSlots, fits } from './generator.js';
+import { addDays, daysBetween, weekSlots, fits, planProducts } from './generator.js';
 
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
 const bool = (v) => ['true', '1', 'так'].includes(str(v).toLowerCase());
@@ -110,4 +110,29 @@ export function daysWeek(weekStart, cards) {
     if (c) plan[s.id] = c.key;
   }
   return Object.keys(plan).length ? plan : null;
+}
+
+/**
+ * Запити на покупку (вкладка buyRequests) під план тижня: скільки кожного товару треба докупити
+ * до того, що вже вдома, в одиницях Комори (без округлення: цілі упаковки й марку обирає Комора).
+ * Минулі слоти (skip) не рахуються. Товари, яких у новому плані вже не треба, отримують status dropped.
+ * old — наявні рядки buyRequests. Повертає рядки для upsert.
+ */
+export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = new Date().toISOString() } = {}) {
+  const future = Object.fromEntries(Object.entries(plan).filter(([id]) => !skip.includes(id)));
+  const out = [];
+  const seen = new Set();
+  for (const [pid, r] of planProducts(future, ctx)) {
+    const p = ctx.products.get(pid);
+    if (!p?.perUnit || r.unknown || !(r.fromBuyG > 0)) continue;
+    const qty = Math.round((r.fromBuyG / p.perUnit) * 100) / 100;
+    if (!(qty > 0)) continue;
+    seen.add(pid);
+    out.push({ id: `${weekStart}/${pid}`, productId: pid, qty: String(qty), reason: 'plan', forWeek: weekStart, status: 'open', createdAt: now, updatedAt: now });
+  }
+  for (const r of old) {
+    if (str(r.forWeek) !== weekStart || str(r.status) === 'dropped' || seen.has(str(r.productId))) continue;
+    out.push({ ...r, id: str(r.id), status: 'dropped', updatedAt: now });
+  }
+  return out;
 }

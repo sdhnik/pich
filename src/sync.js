@@ -11,7 +11,7 @@ export async function pullRecipes(h) {
   const st = await h.status();
   if (!st.sheetId) throw new Error('Таблицю ще не підключено');
   if (!st.signedIn) throw new AuthNeeded();
-  const r = await h.read(['recipes', 'ingredients', 'steps', 'sets', 'products', 'events', 'mealPlan', 'cooklog']);
+  const r = await h.read(['recipes', 'ingredients', 'steps', 'sets', 'products', 'events', 'mealPlan', 'cooklog', 'buyRequests']);
   return {
     recipes: r.recipes.map(strip),
     ingredients: r.ingredients.map(strip),
@@ -22,11 +22,12 @@ export async function pullRecipes(h) {
     // генератор меню: план тижня й коли яку страву готували востаннє
     mealPlan: (r.mealPlan || []).filter((x) => x.id).map(strip),
     cooklog: (r.cooklog || []).filter((x) => x.recipeId).map(({ at, recipeId }) => ({ at, recipeId })),
+    buyRequests: (r.buyRequests || []).filter((x) => x.id).map(strip),
   };
 }
 
 /**
- * Черга змін → таблиця. outbox: [{ kind: 'cooklog' | 'set' | 'link' | 'days' | 'plan', data }].
+ * Черга змін → таблиця. outbox: [{ kind: 'cooklog' | 'set' | 'link' | 'days' | 'plan' | 'buy', data }].
  * Зміни переходять у чергу ядра (вона живе в базі й переживає перезапуск), потім відправляються.
  * Кидає помилку, якщо відправити не вдалося, — тоді вони чекають у черзі ядра.
  */
@@ -36,6 +37,7 @@ export async function pushOutbox(h, outbox) {
     else if (o.kind === 'set') await h.upsert('sets', o.data);
     else if (o.kind === 'days') await h.patch('recipes', { id: o.data.recipeId }, { days: o.data.days });
     else if (o.kind === 'plan') await h.upsert('mealPlan', o.data);
+    else if (o.kind === 'buy') await h.upsert('buyRequests', o.data);
     else if (o.kind === 'link') await h.patch('ingredients', { name: o.data.name }, { productId: o.data.productId });
   }
   const st = await h.status();
