@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { buildLibrary } from '../src/core/recipes.js';
 import {
   weekSlots, nextWeekStart, parseGenProduct, simulateProduct, makeContext, generateWeek, alternatives, planSummary, homeGrams,
+  slotsToRebuild, rebuildWeek,
 } from '../src/core/generator.js';
 import { stockUnits } from '../src/core/stock.js';
 import { requestsOf } from '../src/core/plan.js';
@@ -212,6 +213,36 @@ describe('запити на покупку під план', () => {
     const ctx = ctxOf();
     const rows = requestsOf('2026-12-14', { '2026-12-14/lunchbox': 'feta1/' }, ctx, { skip: ['2026-12-14/lunchbox'] });
     expect(rows).toEqual([]);
+  });
+});
+
+describe('перебудова після закупів', () => {
+  const plan = {
+    '2026-12-14/lunchbox': 'feta1/', '2026-12-15/lunchbox': 'feta2/', '2026-12-16/lunchbox': 'veg/',
+    '2026-12-14/breakfast': 'bf1/', '2026-12-15/breakfast': 'bf2/',
+  };
+  it('фети не було: міняються лише страви з фетою, і не з минулих днів', () => {
+    const ctx = ctxOf({ noBuy: new Set(['feta']), afterShop: true, home: new Map([['rice', 1000], ['pasta', 500], ['beans', 400]]) });
+    expect(slotsToRebuild(plan, ctx, '2026-12-13').sort()).toEqual(['2026-12-14/lunchbox', '2026-12-15/lunchbox']);
+    expect(slotsToRebuild(plan, ctx, '2026-12-14')).toEqual(['2026-12-15/lunchbox']); // понеділок уже минув
+    const { plan: next, changed } = rebuildWeek(plan, ['2026-12-14/lunchbox', '2026-12-15/lunchbox'], ctx);
+    expect(changed.sort()).toEqual(['2026-12-14/lunchbox', '2026-12-15/lunchbox']);
+    expect(Object.values(next)).not.toContain('feta1/');
+    expect(Object.values(next)).not.toContain('feta2/');
+    expect(Object.values(next)).toContain('beans/'); // квасоля вдома — не треба докуповувати
+    for (const id of ['2026-12-16/lunchbox', '2026-12-14/breakfast', '2026-12-15/breakfast']) expect(next[id]).toBe(plan[id]);
+    expect(Object.keys(next).sort()).toEqual(Object.keys(plan).sort()); // порожні слоти лишаються порожні
+  });
+  it('фета вдома є — нічого не перебудовуємо', () => {
+    const ctx = ctxOf({ noBuy: new Set(['feta']), afterShop: true, home: new Map([['feta', 200]]) });
+    expect(slotsToRebuild(plan, ctx, '2026-12-13')).toEqual([]);
+  });
+  it('«не було» лишається в запитах, щоб Комора не пропонувала знову', () => {
+    const ctx = ctxOf();
+    const old = [{ id: '2026-12-14/feta', productId: 'feta', qty: '200', forWeek: '2026-12-14', status: 'missing' }, { id: '2026-12-14/salmon', productId: 'salmon', qty: '1', forWeek: '2026-12-14', status: 'missing' }];
+    const rows = requestsOf('2026-12-14', { '2026-12-14/lunchbox': 'feta1/' }, ctx, { old, now: 'T' });
+    expect(rows.find((r) => r.productId === 'feta').status).toBe('missing');
+    expect(rows.find((r) => r.productId === 'salmon')).toBeUndefined(); // не в плані, але й не dropped
   });
 });
 

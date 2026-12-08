@@ -96,7 +96,7 @@ function OtherDialog({ cards, sel, onPick, onClose }) {
   );
 }
 
-export function Library({ unsent, cards, todayPlan, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
+export function Library({ notice, onNoticeClose, unsent, cards, todayPlan, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
   const [other, setOther] = useState(false);
@@ -154,6 +154,14 @@ export function Library({ unsent, cards, todayPlan, maybeOut, linksAsk, nutritio
           <div class="note-card">
             <span>Це рецепти-приклади з меню. Увійдіть через Google, щоб бачити свої.</span>
             <GoogleButton onSignIn={onSignIn} class="small" />
+          </div>
+        )}
+
+        {notice && !demo && (
+          <div class="note-card">
+            <span>{notice.text}</span>
+            <button class="btn soft small" onClick={() => { onNoticeClose(); onWeek(notice.weekStart); }}>Тиждень</button>
+            <button class="btn soft small" onClick={onNoticeClose}>Добре</button>
           </div>
         )}
 

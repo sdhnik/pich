@@ -15,7 +15,7 @@ import { keepAwake } from '../wakelock.js';
 import { Library } from './Library.jsx';
 import { Week } from './Week.jsx';
 import { Plan } from './Plan.jsx';
-import { makeContext, generateWeek, alternatives as altOf, planSummary, homeGrams } from '../core/generator.js';
+import { makeContext, generateWeek, alternatives as altOf, planSummary, homeGrams, slotsToRebuild, rebuildWeek } from '../core/generator.js';
 import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, requestsOf, mondayOf, weekLabel } from '../core/plan.js';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
@@ -61,6 +61,8 @@ export function App() {
   const [draft, setDraftState] = useState(null); // чернетка генератора: { weekStart, plan, locked, seed }
   const [shownWeek, setShownWeek] = useState(null);
   const [genBusy, setGenBusy] = useState(false);
+  const [notice, setNoticeState] = useState(null); // { text, weekStart }: перебудова чи автоплан — показати на головному
+  const synced = useRef(false); // у цьому запуску таблицю вже прочитано: автоматика працює лише зі свіжими даними
   const sessionRef = useRef(null);
   const outboxRef = useRef([]);
   const rowsRef = useRef(null);
@@ -70,8 +72,9 @@ export function App() {
   // Завантаження з IndexedDB, потім синхронізація при відкритті.
   useEffect(() => {
     (async () => {
-      const [r, sy, se, ob, dr, acc] = await Promise.all([getMeta('rows'), getMeta('sync'), getMeta('session'), getMeta('outbox'), getMeta('draft'), hospoda.init().catch(() => hospoda.status())]);
+      const [r, sy, se, ob, dr, acc, nt] = await Promise.all([getMeta('rows'), getMeta('sync'), getMeta('session'), getMeta('outbox'), getMeta('draft'), hospoda.init().catch(() => hospoda.status()), getMeta('notice')]);
       if (r) setRows(r);
+      if (nt) setNoticeState(nt);
       if (dr) setDraftState(dr);
       if (ob?.length) { outboxRef.current = ob; setOutboxState(ob); }
       setAccount(acc);
@@ -118,9 +121,10 @@ export function App() {
         const days = sent.filter((o) => o.kind === 'days').map((o) => o.data);
         const planRows = sent.filter((o) => o.kind === 'plan').map((o) => o.data);
         const buyRows = sent.filter((o) => o.kind === 'buy').map((o) => o.data);
-        if (rowsRef.current && (links.length || sets.length || days.length || planRows.length || buyRows.length)) {
+        const settingRows = sent.filter((o) => o.kind === 'setting').map((o) => o.data);
+        if (rowsRef.current && (links.length || sets.length || days.length || planRows.length || buyRows.length || settingRows.length)) {
           const r = rowsRef.current;
-          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days), mealPlan: mergePlan(r.mealPlan || [], planRows), buyRequests: mergePlan(r.buyRequests || [], buyRows) };
+          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days), mealPlan: mergePlan(r.mealPlan || [], planRows), buyRequests: mergePlan(r.buyRequests || [], buyRows), settings: mergePlan(r.settings || [], settingRows) };
           rowsRef.current = next;
           setRows(next);
           await setMeta('rows', next);
@@ -151,6 +155,7 @@ export function App() {
       await Promise.all([setMeta('rows', { ...data, demo: false }), setMeta('sync', { lastSync })]);
       setRows({ ...data, demo: false });
       setSync({ lastSync, status: 'ok', error: '' });
+      synced.current = true;
       // Упевнені збіги з товарами Комори дописуємо в таблицю самі.
       const queued = new Set(outboxRef.current.filter((o) => o.kind === 'link').map((o) => o.data.name.toLowerCase()));
       const auto = planLinks(data.ingredients, data.products).auto.filter((l) => !queued.has(l.name.toLowerCase()));
@@ -266,6 +271,66 @@ export function App() {
     const buys = requestsOf(week, plan.plan, ctxFor(week), { old });
     if (buys.length) enqueue(buys.map((data) => ({ kind: 'buy', data }))).then(() => flush());
   }, [view, planIdx, cards, thisWeek, account.sheetId]);
+  function setNotice(n) {
+    setNoticeState(n);
+    return n ? setMeta('notice', n) : delMeta('notice');
+  }
+
+  // Крок 5. «Не було в магазині» (Комора): страви, яким бракує цих товарів, міняємо на те, що є вдома.
+  // Минулі й сьогоднішні слоти не чіпаються. Спроба на той самий набір — раз (meta 'rebuilt').
+  const rebuilding = useRef(false);
+  useEffect(() => {
+    if (!view || rows.demo || !account.sheetId || !synced.current || rebuilding.current) return;
+    const reqs = mergePlan(rows.buyRequests || [], pending('buy'));
+    (async () => {
+      rebuilding.current = true;
+      try {
+        const done = (await getMeta('rebuilt')) || [];
+        for (const week of [thisWeek, addWeek(thisWeek)]) {
+          const plan = weekFromIndex(planIdx, week, cards);
+          const noBuy = new Set(reqs.filter((r) => String(r.forWeek) === week && r.status === 'missing').map((r) => String(r.productId)));
+          if (!plan || !noBuy.size) continue;
+          const ctx = { ...ctxFor(week), noBuy, afterShop: true };
+          const ids = slotsToRebuild(plan.plan, ctx, today);
+          const key = `${week}|${[...noBuy].sort().join(',')}|${ids.sort().join(',')}`;
+          if (!ids.length || done.includes(key)) continue;
+          await setMeta('rebuilt', [...done.slice(-20), key]);
+          const next = rebuildWeek(plan.plan, ids, ctx);
+          const changed = next.changed.filter((id) => next.plan[id]); // без заміни — страва лишається
+          if (!changed.length) continue;
+          const full = { ...plan.plan, ...Object.fromEntries(changed.map((id) => [id, next.plan[id]])) };
+          await writePlan(rowsOf(week, Object.fromEntries(changed.map((id) => [id, full[id]])), {}, cards), full, week, ctx);
+          const names = [...noBuy].map((pid) => (rows.products || []).find((p) => String(p.id) === pid)?.name || pid);
+          await setNotice({ weekStart: week, text: `У магазині не було: ${names.join(', ')}. Замінив ${changed.length} ${changed.length === 1 ? 'страву' : changed.length < 5 ? 'страви' : 'страв'}.` });
+        }
+      } finally { rebuilding.current = false; }
+    })();
+  }, [view, planIdx, cards, account.sheetId, sync.lastSync, today]);
+
+  // «Складати меню автоматично» (settings.generatorMode = auto): у суботу й неділю, якщо на наступний
+  // тиждень плану ще немає, Піч складає й підтверджує його сама — Комора одразу бачить закупи.
+  const generatorMode = String((rows?.settings || []).find((x) => String(x.id) === 'generatorMode')?.value || 'manual');
+  const pendingMode = pending('setting').filter((x) => x.id === 'generatorMode').pop()?.value;
+  const autoMode = (pendingMode ?? generatorMode) === 'auto';
+  const autoGen = useRef('');
+  useEffect(() => {
+    if (!autoMode || !view || rows.demo || !account.sheetId || !synced.current) return;
+    const wd = new Date(`${today}T12:00:00Z`).getUTCDay();
+    const week = addWeek(thisWeek);
+    if (![6, 0].includes(wd) || autoGen.current === week || draft?.weekStart === week || weekFromIndex(planIdx, week, cards)) return;
+    autoGen.current = week;
+    const ctx = ctxFor(week, Date.now() % 100000 + 1);
+    const { plan } = generateWeek(ctx);
+    if (!Object.keys(plan).length) return;
+    writePlan(rowsOf(week, plan, {}, cards), plan, week, ctx)
+      .then(() => setNotice({ weekStart: week, text: `Меню на ${weekLabel(week)} складено автоматично. Закупи вже в Коморі.` }));
+  }, [autoMode, view, planIdx, cards, account.sheetId, sync.lastSync, today]);
+
+  async function setGeneratorMode(on) {
+    await enqueue([{ kind: 'setting', data: { id: 'generatorMode', value: on ? 'auto' : 'manual', updatedAt: new Date().toISOString() } }]);
+    flush();
+  }
+
   const confirmed = useMemo(() => weekFromIndex(planIdx, shown, cards), [planIdx, shown, cards]);
   const past = useMemo(() => new Set(shown <= today ? pastSlots(shown, today) : []), [shown, today]);
   // Без підтвердженого плану тиждень — це звичні дні страв (так Піч працювала до генератора).
@@ -300,9 +365,10 @@ export function App() {
   }
 
   /** План тижня в таблицю разом із запитами на покупку під нього (Комора купує лише те, чого бракує). */
-  async function writePlan(rowsToWrite, fullPlan) {
-    const buys = fullPlan && genCtx && !rowsRef.current?.demo
-      ? requestsOf(shown, fullPlan, genCtx, { skip: [...past], old: mergePlan(rowsRef.current?.buyRequests || [], pending('buy')) })
+  async function writePlan(rowsToWrite, fullPlan, week = shown, ctx = genCtx) {
+    const skip = week <= today ? pastSlots(week, today) : [];
+    const buys = fullPlan && ctx && !rowsRef.current?.demo
+      ? requestsOf(week, fullPlan, ctx, { skip, old: mergePlan(rowsRef.current?.buyRequests || [], pending('buy')) })
       : [];
     if (rowsRef.current?.demo) {
       const next = { ...rowsRef.current, mealPlan: mergePlan(rowsRef.current.mealPlan || [], rowsToWrite) };
@@ -471,6 +537,7 @@ export function App() {
         alternatives={(id) => (planView && genCtx ? altOf(planView.plan, id, genCtx) : [])}
         onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards), fromDays)} onDiscard={() => setDraft(null)} onSwap={swapDish} onLock={lockDish}
         onDays={() => setScreen('days')} onBack={() => setScreen('library')}
+        autoMode={autoMode} onAutoMode={setGeneratorMode}
       />
     );
   } else if (screen === 'days') {
@@ -498,7 +565,9 @@ export function App() {
         onSync={() => setSyncOpen(true)}
         onLinks={() => setLinksOpen(true)}
         onDemo={useDemo}
-        onWeek={() => setScreen('week')}
+        onWeek={(w) => { if (typeof w === 'string') setShownWeek(w); setScreen('week'); }}
+        notice={notice}
+        onNoticeClose={() => setNotice(null)}
       />
     );
   }

@@ -122,6 +122,8 @@ export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = ne
   const future = Object.fromEntries(Object.entries(plan).filter(([id]) => !skip.includes(id)));
   const out = [];
   const seen = new Set();
+  // «Не було в магазині» (Комора) лишається: Список не має пропонувати це знову.
+  const missing = new Set(old.filter((r) => str(r.forWeek) === weekStart && str(r.status) === 'missing').map((r) => str(r.productId)));
   for (const [pid, r] of planProducts(future, ctx)) {
     const p = ctx.products.get(pid);
     if (!p?.perUnit || r.unknown || !(r.fromBuyG > 0)) continue;
@@ -130,10 +132,10 @@ export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = ne
     seen.add(pid);
     // need — уся потреба плану: Комора порівнює її зі своїм живим запасом (товари довгого зберігання).
     const need = Math.round((r.need / p.perUnit) * 100) / 100;
-    out.push({ id: `${weekStart}/${pid}`, productId: pid, qty: String(qty), need: String(need), reason: 'plan', forWeek: weekStart, status: 'open', createdAt: now, updatedAt: now });
+    out.push({ id: `${weekStart}/${pid}`, productId: pid, qty: String(qty), need: String(need), reason: 'plan', forWeek: weekStart, status: missing.has(pid) ? 'missing' : 'open', createdAt: now, updatedAt: now });
   }
   for (const r of old) {
-    if (str(r.forWeek) !== weekStart || str(r.status) === 'dropped' || seen.has(str(r.productId))) continue;
+    if (str(r.forWeek) !== weekStart || ['dropped', 'missing'].includes(str(r.status)) || seen.has(str(r.productId))) continue;
     out.push({ ...r, id: str(r.id), status: 'dropped', updatedAt: now });
   }
   return out;

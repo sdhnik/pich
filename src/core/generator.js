@@ -43,6 +43,8 @@ export const W = {
   frozen: 1,       // м'ясо чи рибу на кінець тижня треба заморозити після закупів
   spoiled: 40,     // страва після того, як продукт зіпсувався (жорсткий фільтр, на випадок закріплених)
   jitter: 2.5,     // різноманітність між запусками («Скласти ще раз»)
+  missing: 30,     // товар, якого не було в магазині, довелося б купувати (перебудова після закупів)
+  extra: 4,        // після закупів: за кожен товар, який довелося б докупити
 };
 
 /** Понеділок тижня, що настає після дати (неділя → наступний день; понеділок → через тиждень). */
@@ -235,6 +237,8 @@ export function planScore(plan, ctx) {
     if (waste > WASTE_TOLERANCE) s -= W.waste * waste;
     if (r.freezeG / p.packG > WASTE_TOLERANCE) s -= W.freeze * (r.freezeG / p.packG);
     s -= W.spoiled * r.spoiledUses + W.frozen * r.frozenUses;
+    // Після закупів (перебудова): чого не було — не купиш, а будь-яка докупівля — зайвий похід.
+    if (r.fromBuyG > 1e-6) s -= ctx.noBuy?.has(pid) ? W.missing : ctx.afterShop ? W.extra : 0;
   }
   return s;
 }
@@ -289,8 +293,9 @@ function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i += 1) 
  * recipes — рядки recipes (family, minDaysBetween, rating). products — рядки Комори.
  * home — Map<productId, грами вдома на день закупів>; bought — Map<productId, дата останньої покупки>
  * (з неї рахується термін домашнього запасу). cooklog — рядки журналу (at, recipeId).
+ * noBuy — товари, яких не було в магазині; afterShop — закупи вже були (перебудова тижня).
  */
-export function makeContext({ weekStart, dishes = [], recipes = [], products = [], home = new Map(), bought = new Map(), cooklog = [], seed = 0 }) {
+export function makeContext({ weekStart, dishes = [], recipes = [], products = [], home = new Map(), bought = new Map(), cooklog = [], seed = 0, noBuy = new Set(), afterShop = false }) {
   const productRows = new Map(products.map((r) => [str(r.id), r]));
   const prod = new Map(products.map((r) => [str(r.id), parseGenProduct(r)]));
   const meta = new Map(recipes.map((r) => [str(r.id), {
@@ -310,7 +315,7 @@ export function makeContext({ weekStart, dishes = [], recipes = [], products = [
     if (p?.shelf && date) homeExp.set(pid, daysBetween(shopDate, date) + p.shelf);
   }
   return {
-    weekStart, slots: weekSlots(weekStart), products: prod, meta, home, homeExp, lastCooked,
+    weekStart, slots: weekSlots(weekStart), products: prod, meta, home, homeExp, lastCooked, noBuy, afterShop,
     dishes: new Map(plannable.map((d) => [d.key, d])),
     needs: new Map(plannable.map((d) => [d.key, dishNeeds(d, productRows)])),
     jitter: (key) => (seed ? ((hashStr(`${seed}:${key}`) % 1000) / 1000) * W.jitter : 0),
@@ -365,6 +370,28 @@ export function generateWeek(ctx, { locked = {}, skip = [], passes = 4 } = {}) {
     if (!improved) break;
   }
   return { plan, score };
+}
+
+/**
+ * Перебудова після закупів: слоти після дня after (дата ISO), чия страва потребує товару з ctx.noBuy,
+ * якого вдома не вистачає (за планом його треба було купити). → [slotId]
+ */
+export function slotsToRebuild(plan, ctx, after) {
+  if (!ctx.noBuy?.size) return [];
+  const short = [...planProducts(plan, ctx)].filter(([pid, r]) => ctx.noBuy.has(pid) && r.fromBuyG > 1e-6).map(([pid]) => pid);
+  if (!short.length) return [];
+  return ctx.slots.filter((s) => s.date > after && plan[s.id] && short.some((pid) => ctx.needs.get(plan[s.id])?.has(pid))).map((s) => s.id);
+}
+
+/** Замінити страви лише в слотах ids; решта тижня — як є. → { plan, changed: [slotId] } */
+export function rebuildWeek(plan, ids, ctx) {
+  const locked = {}; const skip = [];
+  for (const s of ctx.slots) {
+    if (ids.includes(s.id)) continue;
+    if (plan[s.id]) locked[s.id] = plan[s.id]; else skip.push(s.id);
+  }
+  const next = generateWeek(ctx, { locked, skip }).plan;
+  return { plan: next, changed: ids.filter((id) => next[id] !== plan[id]) };
 }
 
 /** Три найкращі заміни для слоту; решта тижня не змінюється. [{ key, score }] */

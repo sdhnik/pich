@@ -60,7 +60,7 @@ function SlotDialog({ slot, card, locked, alts, all, onSwap, onLock, onClose }) 
  * weeks — [{ weekStart, title, label }], shown — weekStart, view — { plan, locked, draft, summary } або null.
  * past — Set слотів, що вже не міняються.
  */
-export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onDays, onBack }) {
+export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onDays, onBack, autoMode, onAutoMode }) {
   const [slotOpen, setSlotOpen] = useState(null);
   const byKey = new Map(cards.map((c) => [c.key, c]));
   const slots = weekSlots(shown);
@@ -159,6 +159,11 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
             {view.draft && <small class="plan-hint">Закріплені страви лишаються на місці, коли складаєте ще раз.</small>}
           </div>
         )}
+
+        <button class="plan-auto" role="switch" aria-checked={!!autoMode} onClick={() => onAutoMode(!autoMode)}>
+          <span><b>Складати меню автоматично</b><small>У суботу Піч сама складе й підтвердить наступний тиждень, а Комора отримає закупи. Змінити план можна будь-коли.</small></span>
+          <i class={`switch ${autoMode ? 'on' : ''}`} aria-hidden="true" />
+        </button>
 
         <button class="btn idle mid plan-days" onClick={onDays}><Ico name="calendar" size={22} color="#3C423E" width={2} /> Звичні дні страв</button>
       </div>
