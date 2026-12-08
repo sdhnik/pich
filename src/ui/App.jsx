@@ -241,16 +241,30 @@ export function App() {
   ];
   // Показуємо: вибраний, інакше тиждень з чернеткою, інакше наступний, якщо на нього вже є план, інакше цей.
   const shown = shownWeek || draft?.weekStart || (weekFromIndex(planIdx, weeks[1].weekStart, cards) ? weeks[1].weekStart : thisWeek);
-  const genCtx = useMemo(() => {
-    if (!view || screen !== 'week') return null;
+  const ctxFor = (weekStart, seed = 0) => {
     const products = rows.demo ? [] : rows.products || [];
-    const shop = shown > today ? addDays(shown, -1) : today; // запаси на день закупів (або на сьогодні)
+    const shop = weekStart > today ? addDays(weekStart, -1) : today; // запаси на день закупів (або на сьогодні)
     return makeContext({
-      weekStart: shown, dishes: cards, recipes: view.recipes || [], products,
+      weekStart, dishes: cards, recipes: view.recipes || [], products,
       home: homeGrams(products, stockUnits(products, rows.events || [], shop)),
-      bought: lastBought(rows.events || []), cooklog: rows.cooklog || [], seed: draft?.seed || 0,
+      bought: lastBought(rows.events || []), cooklog: rows.cooklog || [], seed,
     });
-  }, [view, cards, shown, today, screen, draft?.seed]);
+  };
+  const genCtx = useMemo(() => (view && screen === 'week' ? ctxFor(shown, draft?.seed || 0) : null), [view, cards, shown, today, screen, draft?.seed]);
+
+  // План наступного тижня, підтверджений до Печі 0.10, ще не має закупів для Комори: дораховуємо раз, самі.
+  const autoBuy = useRef('');
+  useEffect(() => {
+    if (!view || rows.demo || !account.sheetId) return;
+    const week = addWeek(thisWeek);
+    const plan = weekFromIndex(planIdx, week, cards);
+    if (!plan || autoBuy.current === week) return;
+    const has = [...(rows.buyRequests || []), ...pending('buy')].some((r) => String(r.forWeek) === week);
+    if (has) return;
+    autoBuy.current = week;
+    const buys = requestsOf(week, plan.plan, ctxFor(week));
+    if (buys.length) enqueue(buys.map((data) => ({ kind: 'buy', data }))).then(() => flush());
+  }, [view, planIdx, cards, thisWeek, account.sheetId]);
   const confirmed = useMemo(() => weekFromIndex(planIdx, shown, cards), [planIdx, shown, cards]);
   const past = useMemo(() => new Set(shown <= today ? pastSlots(shown, today) : []), [shown, today]);
   // Без підтвердженого плану тиждень — це звичні дні страв (так Піч працювала до генератора).
