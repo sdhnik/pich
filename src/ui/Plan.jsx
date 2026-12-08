@@ -2,11 +2,16 @@
 import { useState } from 'preact/hooks';
 import { weekSlots, fits } from '../core/generator.js';
 import { slotTitle } from '../core/plan.js';
+import { portionLabel } from '../core/portions.js';
 import { Dish, Ico } from './components.jsx';
 
 const DAY_FULL = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота'];
 const dayOf = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay();
 const dateShort = (iso) => `${Number(iso.slice(8, 10))}.${iso.slice(5, 7)}`;
+const kcal = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+/** goal — { none } або { other, hard }: ккал на страви дня (без перекусів), звичайний і важкий день. */
+const goalText = (g) => (g.none ? 'У Безміні ще немає цілі, тому порції як у рецептах.'
+  : `Під ціль Безміна: ${kcal(g.other)} ккал на страви за день${g.hard && g.hard !== g.other ? `, у важкі дні ${kcal(g.hard)}` : ''}.`);
 const gramsText = (list) => list.map((x) => `${x.name} ${x.grams} г`).join(', ');
 
 /** Страва слоту: замінити (3 найкращі або будь-яка інша) і закріпити. */
@@ -60,7 +65,7 @@ function SlotDialog({ slot, card, locked, alts, all, onSwap, onLock, onClose }) 
  * weeks — [{ weekStart, title, label }], shown — weekStart, view — { plan, locked, draft, summary } або null.
  * past — Set слотів, що вже не міняються.
  */
-export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onDays, onBack, autoMode, onAutoMode }) {
+export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onDays, onBack, autoMode, onAutoMode, portions = new Map(), goal = null, portionsOn = true, onPortions }) {
   const [slotOpen, setSlotOpen] = useState(null);
   const byKey = new Map(cards.map((c) => [c.key, c]));
   const slots = weekSlots(shown);
@@ -115,7 +120,7 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
                       <button key={s.id} class={`wcard ${locked[s.id] ? 'locked' : ''}`} disabled={fixed} onClick={() => setSlotOpen(s.id)}>
                         <Dish dish={c} size={60} img={44} class="soft" />
                         <span class="wcard-text">
-                          <small class="wcard-slot">{slotTitle(s)}{locked[s.id] && <Ico name="lock" size={14} color="#B8401C" width={2.4} />}</small>
+                          <small class="wcard-slot">{slotTitle(s)}{locked[s.id] && <Ico name="lock" size={14} color="#B8401C" width={2.4} />}{portions.get(s.id) && portions.get(s.id) !== 1 && <span class="wcard-portion">{portionLabel(portions.get(s.id))}</span>}</small>
                           <span class="wcard-name">{c.name}</span>
                         </span>
                       </button>
@@ -136,6 +141,7 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
             {view.summary.waste.length > 0 && <p class="plan-waste"><b>Зайве:</b> {gramsText(view.summary.waste)}</p>}
             {view.summary.freeze.length > 0 && <p><b>У морозилку:</b> {gramsText(view.summary.freeze)}</p>}
             {view.summary.waste.length === 0 && view.summary.freeze.length === 0 && <p>Усе куплене під план з'їдається вчасно.</p>}
+            {goal && <p class="plan-goal">{goalText(goal)}</p>}
             <div class="dialog-row">
               {view.draft ? (
                 <>
@@ -164,6 +170,13 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
           <span><b>Складати меню автоматично</b><small>У суботу Піч сама складе й підтвердить наступний тиждень, а Комора отримає закупи. Змінити план можна будь-коли.</small></span>
           <i class={`switch ${autoMode ? 'on' : ''}`} aria-hidden="true" />
         </button>
+
+        {onPortions && (
+          <button class="plan-auto" role="switch" aria-checked={!!portionsOn} onClick={() => onPortions(!portionsOn)}>
+            <span><b>Порції під ціль</b><small>Піч збільшує чи зменшує порції страв під денну ціль із Безміна. Закупи й калорії в журналі рахуються вже з новими порціями.</small></span>
+            <i class={`switch ${portionsOn ? 'on' : ''}`} aria-hidden="true" />
+          </button>
+        )}
 
         <button class="btn idle mid plan-days" onClick={onDays}><Ico name="calendar" size={22} color="#3C423E" width={2} /> Звичні дні страв</button>
       </div>

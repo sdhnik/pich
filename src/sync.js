@@ -11,7 +11,8 @@ export async function pullRecipes(h) {
   const st = await h.status();
   if (!st.sheetId) throw new Error('Таблицю ще не підключено');
   if (!st.signedIn) throw new AuthNeeded();
-  const r = await h.read(['recipes', 'ingredients', 'steps', 'sets', 'products', 'events', 'mealPlan', 'cooklog', 'buyRequests', 'settings']);
+  const r = await h.read(['recipes', 'ingredients', 'steps', 'sets', 'products', 'events', 'mealPlan', 'cooklog', 'buyRequests', 'settings',
+    'dietTarget', 'trainingWeek', 'trainingOverrides', 'weights']);
   return {
     recipes: r.recipes.map(strip),
     ingredients: r.ingredients.map(strip),
@@ -23,7 +24,12 @@ export async function pullRecipes(h) {
     mealPlan: (r.mealPlan || []).filter((x) => x.id).map(strip),
     cooklog: (r.cooklog || []).filter((x) => x.recipeId).map(({ at, recipeId }) => ({ at, recipeId })),
     buyRequests: (r.buyRequests || []).filter((x) => x.id).map(strip),
-    settings: (r.settings || []).filter((x) => x.id).map(strip), // generatorMode: auto / manual
+    settings: (r.settings || []).filter((x) => x.id).map(strip), // generatorMode: auto / manual; portionsMode: goal / off
+    // етап 7: ціль Безміна для порцій — ціль тижня, тренування й ранкові відповіді про перекуси
+    dietTarget: (r.dietTarget || []).filter((x) => x.weekStart || x.id).map(({ id, weekStart, targetKcalDay, loadBonus }) => ({ id, weekStart, targetKcalDay, loadBonus })),
+    trainingWeek: (r.trainingWeek || []).map(({ id, weekday, load }) => ({ id, weekday, load })),
+    trainingOverrides: (r.trainingOverrides || []).map(({ id, date, load }) => ({ id, date, load })),
+    weights: (r.weights || []).filter((w) => w.snackYesterday).map(({ date, snackYesterday }) => ({ date, snackYesterday })),
   };
 }
 

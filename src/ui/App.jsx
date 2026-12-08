@@ -16,7 +16,8 @@ import { Library } from './Library.jsx';
 import { Week } from './Week.jsx';
 import { Plan } from './Plan.jsx';
 import { makeContext, generateWeek, alternatives as altOf, planSummary, homeGrams, slotsToRebuild, rebuildWeek } from '../core/generator.js';
-import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, requestsOf, mondayOf, weekLabel } from '../core/plan.js';
+import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, requestsOf, mondayOf, weekLabel, keyOf } from '../core/plan.js';
+import { dietOf, dayBudget, weekPortions, scaleDish } from '../core/portions.js';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
 import { Finish } from './Finish.jsx';
@@ -238,8 +239,29 @@ export function App() {
   /* ---------- План тижня (генератор) ---------- */
 
   const planIdx = useMemo(() => planIndex(rows?.mealPlan || [], pending('plan')), [rows, outbox]);
-  const todayPlan = useMemo(() => planToday(planIdx, today, cards), [planIdx, today, cards]);
   const thisWeek = mondayOf(today);
+
+  /* ---------- Порції під ціль Безміна (етап 7) ---------- */
+
+  const settingOf = (id, def) => pending('setting').filter((x) => x.id === id).pop()?.value
+    ?? (rows?.settings || []).find((x) => String(x.id) === id)?.value ?? def;
+  const portionsOn = String(settingOf('portionsMode', 'goal') || 'goal') !== 'off';
+  const productsById = useMemo(() => new Map((rows && !rows.demo ? rows.products || [] : []).map((p) => [String(p.id), p])), [rows]);
+  const diet = useMemo(() => (rows && !rows.demo ? dietOf(rows) : null), [rows]);
+  const dishByKey = useMemo(() => new Map(cards.map((c) => [c.key, c])), [cards]);
+  /** Множники порцій плану: Map slotId → p (вимкнено чи цілі немає — порожня, усе ×1). */
+  const portionsFor = (plan) => (portionsOn && diet ? weekPortions(plan || {}, dishByKey, productsById, diet, today) : new Map());
+  // Страви сьогоднішнього плану — з перерахованими грамами: їх бачать «Продукти», готування й журнал.
+  const todayPortions = useMemo(() => {
+    const wk = weekFromIndex(planIdx, thisWeek, cards);
+    const plan = Object.fromEntries(Object.entries(wk?.plan || {}).filter(([id]) => id.startsWith(`${today}/`)));
+    const ps = portionsFor(plan);
+    const byKey = new Map();
+    for (const [id, key] of Object.entries(plan)) { const p = ps.get(id); if (p && p !== 1) byKey.set(key, p); }
+    return byKey;
+  }, [planIdx, today, cards, diet, portionsOn, productsById]);
+  const libCards = useMemo(() => (todayPortions.size ? cards.map((c) => (todayPortions.has(c.key) ? scaleDish(c, todayPortions.get(c.key)) : c)) : cards), [cards, todayPortions]);
+  const todayPlan = useMemo(() => planToday(planIdx, today, libCards), [planIdx, today, libCards]);
   const weeks = [
     { weekStart: thisWeek, title: 'Цей тиждень', label: weekLabel(thisWeek) },
     { weekStart: addWeek(thisWeek), title: 'Наступний', label: weekLabel(addWeek(thisWeek)) },
@@ -268,7 +290,7 @@ export function App() {
     const old = [...(rows.buyRequests || []), ...pending('buy')].filter((r) => String(r.forWeek) === week);
     if (old.length && old.every((r) => r.need !== undefined && r.need !== '' || r.status === 'dropped')) return;
     autoBuy.current = week;
-    const buys = requestsOf(week, plan.plan, ctxFor(week), { old });
+    const buys = requestsOf(week, plan.plan, { ...ctxFor(week), portions: portionsFor(plan.plan) }, { old });
     if (buys.length) enqueue(buys.map((data) => ({ kind: 'buy', data }))).then(() => flush());
   }, [view, planIdx, cards, thisWeek, account.sheetId]);
   function setNotice(n) {
@@ -326,6 +348,35 @@ export function App() {
       .then(() => setNotice({ weekStart: week, text: `Меню на ${weekLabel(week)} складено автоматично. Закупи вже в Коморі.` }));
   }, [autoMode, view, planIdx, cards, account.sheetId, sync.lastSync, today]);
 
+  // Порції в mealPlan — як рахує Піч зараз: після нової цілі в Безміні (щопонеділка), заміни страви
+  // чи перемикача. Минулі дні не чіпаються. Наступний тиждень до дня закупів — ще й закупи для Комори.
+  const reconciled = useRef('');
+  useEffect(() => {
+    if (!view || rows.demo || !account.sheetId || !synced.current) return;
+    const toWrite = []; const buys = [];
+    for (const week of [thisWeek, addWeek(thisWeek)]) {
+      const wk = weekFromIndex(planIdx, week, cards);
+      if (!wk) continue;
+      const ps = portionsFor(wk.plan);
+      const changed = Object.keys(wk.plan).filter((id) => id.slice(0, 10) >= today
+        && Math.abs(Number(planIdx.get(id)?.portion || 1) - (ps.get(id) ?? 1)) > 1e-6);
+      if (!changed.length) continue;
+      toWrite.push(...rowsOf(week, Object.fromEntries(changed.map((id) => [id, wk.plan[id]])), wk.locked, cards, ps));
+      if (today < addDays(week, -1)) {
+        buys.push(...requestsOf(week, wk.plan, { ...ctxFor(week), portions: ps }, { old: mergePlan(rows.buyRequests || [], pending('buy')) }));
+      }
+    }
+    const key = JSON.stringify(toWrite.map((r) => [r.id, r.portion]));
+    if (!toWrite.length || reconciled.current === key) return;
+    reconciled.current = key;
+    enqueue([...toWrite.map((data) => ({ kind: 'plan', data })), ...buys.map((data) => ({ kind: 'buy', data }))]).then(() => flush());
+  }, [view, planIdx, cards, account.sheetId, sync.lastSync, today, diet, portionsOn, productsById]);
+
+  async function setPortionsMode(on) {
+    await enqueue([{ kind: 'setting', data: { id: 'portionsMode', value: on ? 'goal' : 'off', updatedAt: new Date().toISOString() } }]);
+    flush();
+  }
+
   async function setGeneratorMode(on) {
     await enqueue([{ kind: 'setting', data: { id: 'generatorMode', value: on ? 'auto' : 'manual', updatedAt: new Date().toISOString() } }]);
     flush();
@@ -339,8 +390,18 @@ export function App() {
     if (!genCtx) return null;
     const base = draft?.weekStart === shown ? { ...draft, draft: true } : confirmed ? { ...confirmed, draft: false }
       : fromDays ? { plan: fromDays, locked: {}, draft: false, fromDays: true } : null;
-    return base && { ...base, summary: planSummary(base.plan, genCtx) };
-  }, [genCtx, draft, confirmed, fromDays, shown]);
+    if (!base) return null;
+    const portions = portionsFor(base.plan);
+    return { ...base, portions, summary: planSummary(base.plan, { ...genCtx, portions }) };
+  }, [genCtx, draft, confirmed, fromDays, shown, diet, portionsOn, productsById]);
+  // Рядок «Під ціль Безміна: …» на «Тижні»: ккал на страви звичайного й важкого дня.
+  const goal = useMemo(() => {
+    if (!portionsOn || !rows || rows.demo || !diet) return null;
+    if (!diet.targets.length) return { none: true };
+    const bs = Array.from({ length: 7 }, (_, i) => dayBudget(diet, addDays(shown, i), today));
+    const other = bs.find((b) => b.load !== 'hard'); const hard = bs.find((b) => b.load === 'hard');
+    return { other: (other || hard).budget, hard: hard?.budget };
+  }, [portionsOn, rows, diet, shown, today]);
 
   function setDraft(d) {
     setDraftState(d);
@@ -367,8 +428,12 @@ export function App() {
   /** План тижня в таблицю разом із запитами на покупку під нього (Комора купує лише те, чого бракує). */
   async function writePlan(rowsToWrite, fullPlan, week = shown, ctx = genCtx) {
     const skip = week <= today ? pastSlots(week, today) : [];
+    // Порції рахуються за всім днем (обидві страви), тож беремо весь план тижня.
+    const whole = fullPlan || { ...(weekFromIndex(planIdx, week, cards)?.plan || {}), ...Object.fromEntries(rowsToWrite.filter((r) => r.recipeId && r.status !== 'dropped').map((r) => [r.id, keyOf(r.recipeId, cards)])) };
+    const portions = portionsFor(whole);
+    rowsToWrite = rowsToWrite.map((r) => (r.recipeId && r.status !== 'dropped' ? { ...r, portion: String(portions.get(r.id) ?? 1) } : r));
     const buys = fullPlan && ctx && !rowsRef.current?.demo
-      ? requestsOf(week, fullPlan, ctx, { skip, old: mergePlan(rowsRef.current?.buyRequests || [], pending('buy')) })
+      ? requestsOf(week, fullPlan, { ...ctx, portions }, { skip, old: mergePlan(rowsRef.current?.buyRequests || [], pending('buy')) })
       : [];
     if (rowsRef.current?.demo) {
       const next = { ...rowsRef.current, mealPlan: mergePlan(rowsRef.current.mealPlan || [], rowsToWrite) };
@@ -538,6 +603,7 @@ export function App() {
         onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards), fromDays)} onDiscard={() => setDraft(null)} onSwap={swapDish} onLock={lockDish}
         onDays={() => setScreen('days')} onBack={() => setScreen('library')}
         autoMode={autoMode} onAutoMode={setGeneratorMode}
+        portions={planView?.portions} goal={goal} portionsOn={portionsOn} onPortions={rows?.demo ? null : setPortionsMode}
       />
     );
   } else if (screen === 'days') {
@@ -545,7 +611,7 @@ export function App() {
   } else {
     body = (
       <Library
-        cards={cards}
+        cards={libCards}
         todayPlan={todayPlan}
         unsent={connected && pushError ? { count: outbox.length, error: pushError } : null}
         maybeOut={maybeOut}

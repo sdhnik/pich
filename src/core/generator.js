@@ -13,6 +13,7 @@
 // Продукти рахуються в грамах: товар Комори (unit g/kg/ml/l/pcs, packSize, gramsPerPiece) → грами.
 
 import { ingredientGrams } from './nutrition.js';
+import { scaleDish } from './portions.js';
 
 const DAY = 86400000;
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
@@ -186,12 +187,21 @@ export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
 
 // ——— Оцінка плану ———
 
+/** Потреба страви з порцією p (етап 7: ctx.portions — Map slotId → множник під ціль Безміна). */
+function needsAt(key, p, ctx) {
+  if (!(p > 0) || p === 1 || !ctx.productRows) return ctx.needs.get(key);
+  const k = `${key}@${p}`;
+  ctx.scaled ||= new Map();
+  if (!ctx.scaled.has(k)) ctx.scaled.set(k, dishNeeds(scaleDish(ctx.dishes.get(key), p), ctx.productRows));
+  return ctx.scaled.get(k);
+}
+
 function usesOf(plan, ctx) {
   const uses = new Map(); // productId → [{ day, grams }]
   for (const s of ctx.slots) {
     const key = plan[s.id];
     if (!key) continue;
-    for (const [pid, g] of ctx.needs.get(key) || []) {
+    for (const [pid, g] of needsAt(key, ctx.portions?.get(s.id), ctx) || []) {
       if (!uses.has(pid)) uses.set(pid, []);
       uses.get(pid).push({ day: s.day, grams: g });
     }
@@ -315,7 +325,7 @@ export function makeContext({ weekStart, dishes = [], recipes = [], products = [
     if (p?.shelf && date) homeExp.set(pid, daysBetween(shopDate, date) + p.shelf);
   }
   return {
-    weekStart, slots: weekSlots(weekStart), products: prod, meta, home, homeExp, lastCooked, noBuy, afterShop,
+    weekStart, slots: weekSlots(weekStart), products: prod, productRows, meta, home, homeExp, lastCooked, noBuy, afterShop,
     dishes: new Map(plannable.map((d) => [d.key, d])),
     needs: new Map(plannable.map((d) => [d.key, dishNeeds(d, productRows)])),
     jitter: (key) => (seed ? ((hashStr(`${seed}:${key}`) % 1000) / 1000) * W.jitter : 0),

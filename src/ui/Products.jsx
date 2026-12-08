@@ -1,3 +1,4 @@
+import { portionLabel } from '../core/portions.js';
 import { useState } from 'preact/hooks';
 import * as S from '../core/session.js';
 import { Dish, Item, Ico, ExitDialog, useLongPress } from './components.jsx';
@@ -90,7 +91,7 @@ export function Products({ s, maybeOut, onToggle, onMissing, onTab, onNext, onEx
 
       <div class="prod-head">
         <Dish dish={d} size={64} img={44} class="white" />
-        <h1>{d.name}{d.stage ? <span class="pill big">{d.stage}</span> : null}</h1>
+        <h1>{d.name}{d.stage ? <span class="pill big">{d.stage}</span> : null}{d.portion && d.portion !== 1 ? <span class="pill big portion">порція {portionLabel(d.portion)}</span> : null}</h1>
         <button class={`btn big-next ${ready ? 'accent' : 'idle'}`} aria-disabled={!ready} onClick={onNext}>
           {label} <Ico name="arrow" color={ready ? '#FFFFFF' : '#5B605C'} />
         </button>

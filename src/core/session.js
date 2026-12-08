@@ -243,6 +243,7 @@ export function cooklogEntries(s, now = Date.now(), products = []) {
       missing: [...missing].join(','),
       used: [...used].map(([id, g]) => `${id}=${Math.round(g)}`).join(';'),
       kcal: counted ? n.kcal : '', protein: counted ? n.protein : '',
+      portion: d.portion ? String(d.portion) : '', // етап 7: множник порції під ціль Безміна (калорії вже з ним)
     };
   });
 }

@@ -114,6 +114,7 @@ export function buildDish(recipe, stage, ingRows, stepRows, productById = new Ma
     return {
       key: String(i), productId, name, qty: str(row.qty), icon,
       grams: num(row.grams), pantry: !!product && bool(product.pantry), note, optional,
+      role: str(row.role), scalable: str(row.scalable), // етап 7: порції під ціль Безміна (portions.js)
       sub: [optional ? 'за бажанням' : '', note].filter(Boolean).join(' · '),
       small: SMALL_ICONS.has(icon) || (SMALL_WORDS.test(name) && !/г$/.test(str(row.qty))),
     };

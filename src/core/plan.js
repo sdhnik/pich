@@ -37,7 +37,7 @@ export function planIndex(rows = [], pending = []) {
   for (const r of [...rows, ...pending]) {
     const id = str(r.id) || `${str(r.date)}/${str(r.slot)}`;
     if (!str(r.date) || !str(r.slot)) continue;
-    out.set(id, { id, date: str(r.date), slot: str(r.slot), recipeId: str(r.recipeId), locked: bool(r.locked), status: str(r.status) || 'planned' });
+    out.set(id, { id, date: str(r.date), slot: str(r.slot), recipeId: str(r.recipeId), locked: bool(r.locked), status: str(r.status) || 'planned', portion: str(r.portion) });
   }
   return out;
 }
@@ -56,13 +56,13 @@ export function weekFromIndex(index, weekStart, cards) {
   return any ? { plan, locked } : null;
 }
 
-/** Рядки для запису в mealPlan: усі слоти тижня з планом. */
-export function rowsOf(weekStart, plan, locked = {}, cards = []) {
+/** Рядки для запису в mealPlan: усі слоти тижня з планом. portions — Map slotId → множник порції (етап 7). */
+export function rowsOf(weekStart, plan, locked = {}, cards = [], portions = null) {
   const byKey = new Map(cards.map((c) => [c.key, c]));
   return weekSlots(weekStart).filter((s) => plan[s.id]).map((s) => ({
     id: s.id, date: s.date, slot: s.slot,
     recipeId: byKey.get(plan[s.id])?.recipeId ?? plan[s.id].split('/')[0],
-    portion: '1', status: 'planned', locked: locked[s.id] ? 'true' : '',
+    portion: String(portions?.get(s.id) ?? 1), status: 'planned', locked: locked[s.id] ? 'true' : '',
   }));
 }
 

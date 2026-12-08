@@ -1,3 +1,4 @@
+import { portionLabel } from '../core/portions.js';
 import { useState } from 'preact/hooks';
 import * as S from '../core/session.js';
 import { Dish, Item, Ico, ExitDialog, AlarmBanner } from './components.jsx';
@@ -29,7 +30,7 @@ export function Cooking({ s, now, ring, on }) {
             <Dish dish={d} size={48} img={34} class="soft" />
             <div class="act-name">
               <b>{d.name}{d.stage ? ` · ${d.stage.toLowerCase()}` : ''}</b>
-              <small>Крок {si + 1} з {d.steps.length}</small>
+              <small>Крок {si + 1} з {d.steps.length}{d.portion && d.portion !== 1 ? ` · порція ${portionLabel(d.portion)}` : ''}</small>
             </div>
             <div class="dots" aria-hidden="true">
               {d.steps.map((_, i) => <i key={i} class={i < si ? 'past' : i === si ? 'cur' : ''} />)}

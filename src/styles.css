@@ -497,3 +497,8 @@ img { display: block; object-fit: contain; }
 .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .2s; }
 .switch.on { background: var(--accent); }
 .switch.on::after { transform: translateX(20px); }
+
+/* Порції під ціль Безміна (етап 7) */
+.wcard-portion { font-size: 12px; font-weight: 800; color: var(--accent-ink); background: var(--soft); border-radius: 999px; padding: 1px 7px; text-transform: none; letter-spacing: 0; }
+.plan-foot p.plan-goal { font-size: 15px; color: var(--muted); }
+.pill.portion { color: var(--accent-ink); }
