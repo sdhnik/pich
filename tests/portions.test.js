@@ -1,7 +1,7 @@
 // Етап 7: порції під ціль Безміна.
 import { describe, it, expect } from 'vitest';
 import { buildLibrary } from '../src/core/recipes.js';
-import { dietOf, dayBudget, snackKcal, solvePortion, dishParts, weekPortions, scaleQty, scaleDish, halves, factorFor } from '../src/core/portions.js';
+import { dietOf, dayBudget, snackKcal, snackCodeKcal, solvePortion, dishParts, weekPortions, scaleQty, scaleDish, halves, factorFor } from '../src/core/portions.js';
 import { dishNutrition } from '../src/core/nutrition.js';
 import { makeContext, planSummary } from '../src/core/generator.js';
 import { requestsOf } from '../src/core/plan.js';
@@ -49,6 +49,15 @@ describe('норма дня', () => {
     expect(rest.target).toBe(2140); // 2200 − 350/6
     expect(rest.budget).toBe(1690);
   });
+  it('ласощі порціями з Безміна 0.3.0 (t3o1)', () => {
+    expect(snackCodeKcal('t3')).toBe(750);
+    expect(snackCodeKcal('t1o1')).toBe(1050);
+    expect(snackCodeKcal('large')).toBe(600);
+    expect(snackCodeKcal('x')).toBeNull();
+    const d = dietOf({ weights: [{ date: '2026-12-08', snackYesterday: 't2' }] });
+    expect(d.snacks).toEqual([{ date: '2026-12-07', kcal: 500 }]);
+  });
+
   it('без відповідей — 300; наступний тиждень бере останню ціль', () => {
     expect(snackKcal(dietOf({}), '2026-12-09')).toBe(300);
     expect(dayBudget(diet, '2026-12-15', '2026-12-09').target).toBe(2140);

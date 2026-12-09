@@ -16,7 +16,14 @@ import { STEP_TAG, findByName } from './recipes.js';
 
 export const PORTION = { max: 1.5, min: 0.6, step: 0.05, snackDefault: 300, snackDays: 14, loadBonus: 350 };
 // Відповіді Безміна про вчорашні перекуси (SNACK_KCAL у sdhnik/bezmin src/core/model.js).
+// Старі коди (до Безміна 0.3.0) і новий «t3o1»: 3 порції ласощів по 250 ккал + 1 раз поза домом по 800.
 export const SNACK_KCAL = { none: 0, small: 150, medium: 300, large: 600, out: 800 };
+export function snackCodeKcal(code) {
+  const c = str(code);
+  if (c in SNACK_KCAL) return SNACK_KCAL[c];
+  const m = /^t(\d+)(?:o(\d+))?$/.exec(c);
+  return m ? Number(m[1]) * 250 + Number(m[2] || 0) * 800 : null;
+}
 // Звичайний тиждень тренувань Безміна, поки його не змінено (DEFAULT_WEEK), 1 = понеділок.
 const DEFAULT_WEEK = { 1: 'easy', 2: 'rest', 3: 'hard', 4: 'rest', 5: 'hard', 6: 'easy', 7: 'rest' };
 const LOADS = ['rest', 'easy', 'hard'];
@@ -47,8 +54,8 @@ export function dietOf({ dietTarget = [], trainingWeek = [], trainingOverrides =
   }
   const overrides = new Map(trainingOverrides.map((o) => [day(o.date || o.id), str(o.load)]).filter(([d, l]) => d && LOADS.includes(l)));
   const snacks = weights
-    .filter((w) => day(w.date) && str(w.snackYesterday) in SNACK_KCAL)
-    .map((w) => ({ date: addDays(day(w.date), -1), kcal: SNACK_KCAL[str(w.snackYesterday)] }));
+    .filter((w) => day(w.date) && snackCodeKcal(w.snackYesterday) !== null)
+    .map((w) => ({ date: addDays(day(w.date), -1), kcal: snackCodeKcal(w.snackYesterday) }));
   return { targets, week, overrides, snacks };
 }
 
