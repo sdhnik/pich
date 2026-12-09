@@ -177,12 +177,13 @@ function parseAmount(s) {
   return { prefix: m[1] || '', n, rest: str(s).slice(m[0].length).trim() };
 }
 
-/** 1.5 → «1½», 0.5 → «½», 2 → «2». */
+/** 1.5 → «1,5», 0.5 → «0,5», 2 → «2». */
 export function halves(n) {
-  const whole = Math.floor(n + 1e-9);
-  const half = n - whole > 0.25 ? '½' : '';
-  return whole ? `${whole}${half}` : half || '½';
+  const r = Math.round(n * 2) / 2;
+  return String(r).replace('.', ',');
 }
+// Неподільне: штуки, яйця, банки, скибки, зубчики — лише цілі (вирішено 9 грудня). Ложки й склянки — до 0,5.
+const WHOLE = /^(шт|яйц|банк|скибк|зуб|кубик|капсул|пакетик|пляшк|упаков|$)/;
 const comma = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
 const gramsRound = (g) => (g >= 30 ? Math.round(g / 5) * 5 : Math.max(1, Math.round(g)));
 
@@ -193,10 +194,10 @@ const gramsRound = (g) => (g >= 30 ? Math.round(g / 5) * 5 : Math.max(1, Math.ro
 export function scaleQty(qty, f) {
   if (f === 1) return { qty: str(qty), f: 1 };
   const a = parseAmount(qty);
-  if (!a || !(a.n > 0)) return { qty: str(qty), f };
+  if (!a || !(a.n > 0)) return { qty: str(qty), f, raw: true };
   let n;
   let text;
-  if (WEIGHT.test(a.rest)) { n = gramsRound(a.n * f); text = String(n); } else if (BIG.test(a.rest)) { n = Math.round(a.n * f * 10) / 10; text = comma(n); } else { n = Math.max(0.5, Math.round(a.n * f * 2) / 2); text = halves(n); }
+  if (WEIGHT.test(a.rest)) { n = gramsRound(a.n * f); text = String(n); } else if (BIG.test(a.rest)) { n = Math.round(a.n * f * 10) / 10; text = comma(n); } else if (WHOLE.test(a.rest) && Number.isInteger(a.n)) { n = Math.max(1, Math.round(a.n * f)); text = String(n); } else { n = Math.max(0.5, Math.round(a.n * f * 2) / 2); text = halves(n); }
   return { qty: `${a.prefix}${text}${a.rest ? ` ${a.rest}` : ''}`, f: n / a.n };
 }
 
@@ -213,8 +214,10 @@ export function scaleDish(dish, p) {
     const s = scaleQty(x.qty, f);
     const g = num(x.grams) * s.f;
     factors.set(x.name.toLowerCase(), f);
-    const qty = s.qty === str(x.qty) && str(x.qty) ? `${s.qty} → ${gramsRound(g)} г` : s.qty || `${gramsRound(g)} г`;
-    return { ...x, qty, grams: Math.round(g * 10) / 10, scaled: s.f };
+    // Кількість без числа («жменя») — грамами; примітка «~150 г» — нова вага.
+    const qty = s.raw ? `≈ ${gramsRound(g)} г` : s.qty;
+    const fix = (t) => str(t).replace(/~\s*\d+(?:[.,]\d+)?\s*г(?![а-яіїєґ])/, `~${gramsRound(g)} г`);
+    return { ...x, qty, note: fix(x.note), sub: fix(x.sub), grams: Math.round(g * 10) / 10, scaled: s.f };
   });
   const factorOf = (name) => { const x = findByName(dish.ingredients, name); return x ? factorFor(x, p) : 1; };
   const steps = dish.steps.map((st) => {

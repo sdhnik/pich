@@ -502,3 +502,6 @@ img { display: block; object-fit: contain; }
 .wcard-portion { font-size: 12px; font-weight: 800; color: var(--accent-ink); background: var(--soft); border-radius: 999px; padding: 1px 7px; text-transform: none; letter-spacing: 0; }
 .plan-foot p.plan-goal { font-size: 15px; color: var(--muted); }
 .pill.portion { color: var(--accent-ink); }
+/* Кількість — завжди одним рядком, примітка — окремим рядком під нею (9 грудня) */
+.pcard-qty { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard-sub { font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

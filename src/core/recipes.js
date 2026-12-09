@@ -112,7 +112,7 @@ export function buildDish(recipe, stage, ingRows, stepRows, productById = new Ma
     const note = str(row.note);
     const optional = bool(row.optional);
     return {
-      key: String(i), productId, name, qty: str(row.qty), icon,
+      key: String(i), productId, name, qty: decimals(str(row.qty)), icon,
       grams: num(row.grams), pantry: !!product && bool(product.pantry), note, optional,
       role: str(row.role), scalable: str(row.scalable), // етап 7: порції під ціль Безміна (portions.js)
       sub: [optional ? 'за бажанням' : '', note].filter(Boolean).join(' · '),
@@ -133,7 +133,7 @@ export function buildDish(recipe, stage, ingRows, stepRows, productById = new Ma
       sec, label: str(row.timerLabel) || (sec ? 'Таймер' : ''), kind,
       items: parseItems(row.items).map(({ key, qty }) => {
         const ing = findIng(key);
-        return { name: ing ? ing.name : key, qty, icon: ing ? ing.icon : (matchIcon(key) || FALLBACK_ICON) };
+        return { name: ing ? ing.name : key, qty: decimals(qty), icon: ing ? ing.icon : (matchIcon(key) || FALLBACK_ICON) };
       }),
     };
   });
@@ -148,8 +148,11 @@ export function buildDish(recipe, stage, ingRows, stepRows, productById = new Ma
  * На екрані — лише кількість («160 мл»), з порцією ×1,3 — «210 мл» (множник продукту «Булгур»).
  */
 export const STEP_TAG = /\{([^{}=]+)=([^{}]+)\}/g;
-/** Текст кроку для екрана: позначки → кількість. */
-export const tagText = (text) => String(text ?? '').replace(STEP_TAG, (_, __, q) => q.trim());
+/** «½», «1½», «¼» → «0,5», «1,5», «0,25» (вирішено 9 грудня: дроби на екрані — десяткові). */
+const FRAC = { '½': 5, '¼': 25, '¾': 75 };
+export const decimals = (text) => String(text ?? '').replace(/(?:(\d+)\s?)?([½¼¾])/g, (_, w, f) => `${w || '0'},${FRAC[f]}`);
+/** Текст кроку для екрана: позначки → кількість, дроби — десяткові. */
+export const tagText = (text) => decimals(String(text ?? '').replace(STEP_TAG, (_, __, q) => q.trim()));
 /** Продукт за назвою з позначки: та сама назва, інакше назва, що з неї починається (або навпаки). */
 export function findByName(list, key) {
   const k = low(key);

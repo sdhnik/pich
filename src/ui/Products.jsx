@@ -27,9 +27,8 @@ function ProductCard({ s, di, x, maybeOut, onToggle, onMissing }) {
       </span>
       <span class="pcard-text">
         <span class="pcard-name">{x.name}</span>
-        {(x.qty || x.sub) && (
-          <span class="pcard-qty">{x.qty}{x.sub && <small>{x.qty ? ' · ' : ''}{x.sub}</small>}</span>
-        )}
+        {x.qty && <span class="pcard-qty">{x.qty}</span>}
+        {x.sub && <small class="pcard-sub">{x.sub}</small>}
         {st && <span class={`pcard-status ${st.cls}`}>{st.cls === 'maybe' && <Ico name="warn" size={15} color="#8A5A00" width={2.4} />}{st.text}</span>}
       </span>
     </button>
