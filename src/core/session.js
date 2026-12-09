@@ -1,7 +1,7 @@
 // Сесія готування: продукти → кроки з таймерами → фініш. Чисті функції: (сесія, …) → нова сесія.
 // Таймер зберігає абсолютний час завершення (endsAt), тож переживає сон і перезавантаження вкладки.
 
-import { isPrepStage } from './recipes.js';
+import { isPrepStage, tagText } from './recipes.js';
 import { dishNutrition } from './nutrition.js';
 
 export const MAX_DISHES = 2; // готуємо щонайбільше дві страви за раз
@@ -256,8 +256,8 @@ export const finishKind = (s) => (s.dishes.some(isPrepStage) ? 'prep' : 'meal');
 export const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 export const dur = (sec) => (sec < 60 ? `${sec} с` : sec % 60 ? `${Math.floor(sec / 60)} хв ${sec % 60} с` : `${sec / 60} хв`);
 /** «Вари **15 хв**» → [{t:'Вари ', b:false}, {t:'15 хв', b:true}] */
-export const segments = (text) => String(text).split('**').map((t, i) => ({ t, b: i % 2 === 1 })).filter((x) => x.t);
-export const plain = (text) => String(text).replace(/\*\*/g, '');
+export const segments = (text) => tagText(text).split('**').map((t, i) => ({ t, b: i % 2 === 1 })).filter((x) => x.t);
+export const plain = (text) => tagText(text).replace(/\*\*/g, '');
 
 export function plural(n, [one, few, many]) {
   const a = n % 10;

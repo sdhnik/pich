@@ -143,6 +143,19 @@ export function buildDish(recipe, stage, ingRows, stepRows, productById = new Ma
   };
 }
 
+/**
+ * Кількість у тексті кроку, що йде за порцією продукту (вирішено 9 грудня): «Залий {Булгур=160 мл} окропу».
+ * На екрані — лише кількість («160 мл»), з порцією ×1,3 — «210 мл» (множник продукту «Булгур»).
+ */
+export const STEP_TAG = /\{([^{}=]+)=([^{}]+)\}/g;
+/** Текст кроку для екрана: позначки → кількість. */
+export const tagText = (text) => String(text ?? '').replace(STEP_TAG, (_, __, q) => q.trim());
+/** Продукт за назвою з позначки: та сама назва, інакше назва, що з неї починається (або навпаки). */
+export function findByName(list, key) {
+  const k = low(key);
+  return list.find((x) => low(x.name) === k) || list.find((x) => low(x.name).startsWith(k) || (k.startsWith(low(x.name)) && low(x.name)));
+}
+
 /** «Рис=100 г; Сіль» → [{key:'Рис', qty:'100 г'}, {key:'Сіль', qty:''}] */
 export function parseItems(v) {
   return str(v).split(';').map((s) => s.trim()).filter(Boolean).map((s) => {

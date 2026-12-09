@@ -8,13 +8,16 @@
 //   ## Продукти                           (страва готується за один раз, без заготовок)
 //   - Назва — кількість (примітка) · 220 г · білок · фіксовано · за бажанням
 //   ## Кроки
-//   1. Текст кроку, **жирне** — як у таблиці
+//   1. Текст кроку, **жирне** — як у таблиці; {Булгур=140 мл} — кількість, що йде за порцією продукту
+//      (етап 7, 9 грудня: на екрані «140 мл», з порцією ×1,3 — «180 мл»)
 //      Таймер: 5 хв «Підпис», чекати | паралельно
 //      Продукти: Назва=кількість; Назва
 //      Порада: …    Група: …
 //
 // Кілька страв в одному файлі розділяються рядком «---». Етапи («## Етап «…»» з ### Продукти / ### Кроки)
 // парсер ще розуміє, бо вони є в старих рецептах, але нові страви пишуться без них (вирішено 4 грудня).
+
+import { STEP_TAG, findByName } from './recipes.js';
 
 const CATEGORY = { 'сніданок': 'breakfast', 'ланч-бокс': 'lunchbox', 'ланчбокс': 'lunchbox', 'обід': 'lunchbox', 'вихідні': 'weekend' };
 const SLOT = { 'сніданок': 'breakfast', 'обід': 'lunch', 'обидва': 'both' };
@@ -142,6 +145,13 @@ function parseOne(text, n) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(recipe.id)) errors.push(`страва ${n}${recipe.name ? ` «${recipe.name}»` : ''}: id — латиниця, цифри й дефіс`);
   if (!recipe.category) errors.push(`страва ${n}${recipe.name ? ` «${recipe.name}»` : ''}: немає розділу`);
   if (!steps.length) errors.push(`страва ${n}${recipe.name ? ` «${recipe.name}»` : ''}: немає кроків`);
+  // {Продукт=кількість} у тексті кроку має вказувати на продукт страви (за ним рахується порція).
+  for (const st of steps) {
+    for (const m of st.text.matchAll(STEP_TAG)) {
+      if (!findByName(ingredients, m[1].trim())) errors.push(`страва ${n}${recipe.name ? ` «${recipe.name}»` : ''}, крок ${st.order}: у позначці {${m[1]}=…} немає такого продукту`);
+    }
+    if (/[{}]/.test(st.text.replace(STEP_TAG, ''))) errors.push(`страва ${n}${recipe.name ? ` «${recipe.name}»` : ''}, крок ${st.order}: позначка — {Продукт=кількість}`);
+  }
   recipe.stages = stages.join('|');
   for (const r of [...ingredients, ...steps]) r.recipeId = recipe.id;
   return { recipe, ingredients, steps, errors };

@@ -12,6 +12,7 @@
 // грами — до 5 г. Цілі в Безміні немає — порція ×1.
 
 import { ingredientGrams } from './nutrition.js';
+import { STEP_TAG, findByName } from './recipes.js';
 
 export const PORTION = { max: 1.5, min: 0.6, step: 0.05, snackDefault: 300, snackDays: 14, loadBonus: 350 };
 // Відповіді Безміна про вчорашні перекуси (SNACK_KCAL у sdhnik/bezmin src/core/model.js).
@@ -215,13 +216,18 @@ export function scaleDish(dish, p) {
     const qty = s.qty === str(x.qty) && str(x.qty) ? `${s.qty} → ${gramsRound(g)} г` : s.qty || `${gramsRound(g)} г`;
     return { ...x, qty, grams: Math.round(g * 10) / 10, scaled: s.f };
   });
+  const factorOf = (name) => { const x = findByName(dish.ingredients, name); return x ? factorFor(x, p) : 1; };
   const steps = dish.steps.map((st) => {
-    if (!st.items?.length) return st;
-    const items = st.items.map((it) => {
+    const items = (st.items || []).map((it) => {
       const f = factors.get(str(it.name).toLowerCase());
       return f && it.qty ? { ...it, qty: scaleQty(it.qty, f).qty } : it;
     });
-    return { ...st, items };
+    // Кількості в тексті кроку з позначкою {Продукт=кількість} — за множником цього продукту.
+    const text = String(st.text ?? '').replace(STEP_TAG, (all, name, q) => {
+      const f = factorOf(name.trim());
+      return f === 1 ? all : `{${name}=${scaleQty(q.trim(), f).qty}}`;
+    });
+    return { ...st, items, text };
   });
   return { ...dish, ingredients, steps, portion: p };
 }

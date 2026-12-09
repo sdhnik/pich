@@ -127,3 +127,33 @@ describe('кількість і страва', () => {
     expect(planSummary(plan, { ...ctx, portions: new Map([['2026-12-14/lunchbox', 1.5]]) }).buy.length).toBeGreaterThan(0);
   });
 });
+
+describe('кількості в тексті кроку', () => {
+  const dish = buildLibrary({
+    recipes: [{ id: 'bg', name: 'Булгур', category: 'lunchbox' }],
+    ingredients: [
+      { recipeId: 'bg', order: 1, productId: 'bulgur', name: 'Булгур', qty: '80 г', grams: '80', role: 'base', scalable: 'true' },
+      { recipeId: 'bg', order: 2, productId: 'chick', name: 'Курка', qty: '150 г', grams: '150', role: 'protein', scalable: 'true' },
+      { recipeId: 'bg', order: 3, productId: '', name: 'Сіль', qty: 'дрібка' },
+    ],
+    steps: [{ recipeId: 'bg', order: 1, text: 'Залий **{Булгур=80 г} булгуру** {Булгур=160 мл} окропу, додай **{Курка=150 г} курки** і **½ ч. л. солі**' }],
+    products: [],
+  })[0];
+  it('без порції — лише кількість', async () => {
+    const { segments } = await import('../src/core/session.js');
+    expect(segments(dish.steps[0].text).map((x) => x.t).join('')).toBe('Залий 80 г булгуру 160 мл окропу, додай 150 г курки і ½ ч. л. солі');
+  });
+  it('з порцією: більше — усе, менше — лише основа', async () => {
+    const { plain } = await import('../src/core/session.js');
+    expect(plain(scaleDish(dish, 1.3).steps[0].text)).toBe('Залий 105 г булгуру 210 мл окропу, додай 195 г курки і ½ ч. л. солі');
+    expect(plain(scaleDish(dish, 0.75).steps[0].text)).toBe('Залий 60 г булгуру 120 мл окропу, додай 150 г курки і ½ ч. л. солі');
+  });
+  it('імпорт перевіряє назву в позначці', async () => {
+    const { parseRecipesMd } = await import('../src/core/markdown.js');
+    const md = '# Т\n- id: t\n- розділ: сніданок\n## Продукти\n- Рис — 80 г · 80 г · основа\n## Кроки\n1. Звари {Рис=80 г} і {Гречка=50 г}, {зле}\n';
+    const { errors } = parseRecipesMd(md);
+    expect(errors.some((e) => e.includes('{Гречка=…}'))).toBe(true);
+    expect(errors.some((e) => e.includes('позначка — {Продукт=кількість}'))).toBe(true);
+    expect(errors).toHaveLength(2);
+  });
+});
