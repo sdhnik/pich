@@ -65,7 +65,7 @@ function SlotDialog({ slot, card, locked, alts, all, onSwap, onLock, onClose }) 
  * weeks — [{ weekStart, title, label }], shown — weekStart, view — { plan, locked, draft, summary } або null.
  * past — Set слотів, що вже не міняються.
  */
-export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onDays, onBack, autoMode, onAutoMode, onReset, portions = new Map(), goal = null, portionsOn = true, onPortions }) {
+export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onDays, onBack, autoMode, onAutoMode, onReset, onUseDays, portions = new Map(), goal = null, portionsOn = true, onPortions }) {
   const [slotOpen, setSlotOpen] = useState(null);
   const [resetAsk, setResetAsk] = useState(false);
   const byKey = new Map(cards.map((c) => [c.key, c]));
@@ -99,13 +99,17 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
 
         {!view && (
           <div class="today-empty">
-            <b>План на цей тиждень ще не складено</b>
-            <p>Генератор обере сніданки, ланч-бокси й страви вихідних так, щоб доїсти запаси, а швидкопсувне купити рівно на тиждень.</p>
-            <button class="btn accent big-btn" disabled={busy} onClick={onGenerate}>{busy ? 'Складаю…' : 'Скласти тиждень'}</button>
+            <b>{shown > today ? 'Меню наступного тижня ще не складено' : 'План на цей тиждень ще не складено'}</b>
+            <p>Генератор обере сніданки, ланч-бокси й страви вихідних так, щоб доїсти запаси, а швидкопсувне купити рівно на тиждень. Або оберіть страви самі: дотик до «+» біля дня.</p>
+            <div class="plan-empty-row">
+              <button class="btn accent big-btn" disabled={busy} onClick={onGenerate}>{busy ? 'Складаю…' : 'Скласти тиждень'}</button>
+              {onUseDays && <button class="btn soft big-btn" onClick={onUseDays}>За звичними днями</button>}
+            </div>
+            <button class="btn idle mid" onClick={onDays}><Ico name="calendar" size={22} color="#3C423E" width={2} /> Звичні дні страв</button>
           </div>
         )}
 
-        {view && (
+        {(
           <div class="week-list">
             {days.map(({ date, slots: ds }) => (
               <div key={date} class={`wday ${date === today ? 'today' : ''} ${ds.every((s) => past.has(s.id)) && date !== today ? 'past' : ''}`}>
@@ -168,6 +172,7 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
             </div>
             {view.draft && <small class="plan-hint">Закріплені страви лишаються на місці, коли складаєте ще раз.</small>}
             {resetAsk && <small class="plan-hint">План і закупи цього тижня зникнуть.{autoMode ? ' У суботу Піч складе новий сама.' : ''}</small>}
+            <button class="btn idle mid plan-days" onClick={onDays}><Ico name="calendar" size={22} color="#3C423E" width={2} /> Звичні дні страв</button>
           </div>
         )}
 
@@ -182,8 +187,6 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
             <i class={`switch ${portionsOn ? 'on' : ''}`} aria-hidden="true" />
           </button>
         )}
-
-        <button class="btn idle mid plan-days" onClick={onDays}><Ico name="calendar" size={22} color="#3C423E" width={2} /> Звичні дні страв</button>
       </div>
 
       {open && (

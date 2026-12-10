@@ -509,8 +509,10 @@ export function App() {
 
   const confirmed = useMemo(() => weekFromIndex(planIdx, shown, cards), [planIdx, shown, cards]);
   const past = useMemo(() => new Set(shown <= today ? pastSlots(shown, today) : []), [shown, today]);
-  // Без підтвердженого плану тиждень — це звичні дні страв (так Піч працювала до генератора).
-  const fromDays = useMemo(() => daysWeek(shown, cards), [shown, cards]);
+  // Без підтвердженого плану цей тиждень — це звичні дні страв (так Піч працювала до генератора).
+  // Наступний тиждень порожній, доки його не складе генератор чи не оберуть страви самі (10 грудня).
+  const habitual = useMemo(() => daysWeek(shown, cards), [shown, cards]);
+  const fromDays = shown === thisWeek ? habitual : null;
   const planView = useMemo(() => {
     if (!genCtx) return null;
     const base = draft?.weekStart === shown ? { ...draft, draft: true } : confirmed ? { ...confirmed, draft: false }
@@ -749,7 +751,7 @@ export function App() {
       <Plan
         weeks={weeks} shown={shown} onShow={setShownWeek} view={planView} past={past} today={today} cards={cards} busy={genBusy}
         alternatives={(id) => (planView && genCtx ? altOf(planView.plan, id, genCtx) : [])}
-        onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards), fromDays)} onDiscard={() => setDraft(null)} onSwap={swapDish} onLock={lockDish}
+        onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards), fromDays)} onDiscard={() => setDraft(null)} onUseDays={!fromDays && habitual ? () => setDraft({ weekStart: shown, plan: habitual, locked: {}, seed: 0 }) : null} onSwap={swapDish} onLock={lockDish}
         onDays={() => setScreen('days')} onBack={() => setScreen('library')}
         autoMode={autoMode} onAutoMode={setGeneratorMode} onReset={resetPlan}
         portions={planView?.portions} goal={goal} portionsOn={portionsOn} onPortions={rows?.demo ? null : setPortionsMode}

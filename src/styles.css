@@ -137,7 +137,7 @@ img { display: block; object-fit: contain; }
 .today-empty { padding: 32px; border-radius: 24px; background: rgba(255, 255, 255, .7); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .today-empty b { font-size: 22px; font-weight: 800; }
 .today-empty p { font-size: 17px; color: var(--ink-2); }
-.today-more { display: flex; justify-content: center; }
+.today-more { display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; }
 .dialog.other { width: 1000px; height: 86vh; }
 .other-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 22px; padding: 4px 4px 8px; }
 /* ---------- Тиждень ---------- */
@@ -483,6 +483,8 @@ img { display: block; object-fit: contain; }
 .plan-ok { flex: 1; display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; color: var(--ink-2); }
 .plan-hint { font-size: 14px; font-weight: 600; color: var(--muted); }
 .plan-days { align-self: flex-start; }
+.plan-empty-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.plan-empty-row .btn { min-width: 240px; }
 .plan-current { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-radius: 20px; background: var(--soft); }
 .plan-current b { flex: 1; font-size: 20px; font-weight: 800; }
 .plan-dlg h3 { font-size: 18px; font-weight: 800; color: var(--ink-2); }
