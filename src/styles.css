@@ -482,7 +482,6 @@ img { display: block; object-fit: contain; }
 .plan-foot .dialog-row { margin-top: 4px; align-items: center; }
 .plan-ok { flex: 1; display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; color: var(--ink-2); }
 .plan-hint { font-size: 14px; font-weight: 600; color: var(--muted); }
-.plan-days { align-self: flex-start; }
 .plan-empty-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 .plan-empty-row .btn { min-width: 240px; }
 .plan-current { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-radius: 20px; background: var(--soft); }

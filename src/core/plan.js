@@ -114,6 +114,35 @@ export function daysWeek(weekStart, cards) {
 }
 
 /**
+ * «За звичними днями» (10 грудня): у кожен слот — страва, що найчастіше стояла в цей день тижня й цей слот
+ * у минулих планах (mealPlan до weekStart, без dropped); при рівності — та, що була пізніше.
+ * Слот без історії бере страву з поля «дні» (як daysWeek). { slotId: key } або null.
+ */
+export function habitWeek(weekStart, index, cards) {
+  const byKey = new Map(cards.map((c) => [c.key, c]));
+  const stats = new Map(); // `${weekday}/${slot}` → Map recipeId → { n, last }
+  for (const r of index.values()) {
+    if (!r.recipeId || r.status === 'dropped' || r.date >= weekStart) continue;
+    const k = `${new Date(`${r.date}T12:00:00Z`).getUTCDay()}/${r.slot}`;
+    if (!stats.has(k)) stats.set(k, new Map());
+    const m = stats.get(k); const cur = m.get(r.recipeId) || { n: 0, last: '' };
+    m.set(r.recipeId, { n: cur.n + 1, last: r.date > cur.last ? r.date : cur.last });
+  }
+  const days = daysWeek(weekStart, cards) || {};
+  const plan = {};
+  for (const s of weekSlots(weekStart)) {
+    const m = stats.get(`${new Date(`${s.date}T12:00:00Z`).getUTCDay()}/${s.slot}`);
+    const best = m && [...m.entries()]
+      .map(([recipeId, v]) => ({ key: keyOf(recipeId, cards), ...v }))
+      .filter((x) => byKey.has(x.key) && fits(byKey.get(x.key), s))
+      .sort((a, b) => b.n - a.n || (b.last > a.last ? 1 : b.last < a.last ? -1 : 0))[0];
+    if (best) plan[s.id] = best.key;
+    else if (days[s.id]) plan[s.id] = days[s.id];
+  }
+  return Object.keys(plan).length ? plan : null;
+}
+
+/**
  * Запити на покупку (вкладка buyRequests) під план тижня: скільки кожного товару треба докупити
  * до того, що вже вдома, в одиницях Комори (без округлення: цілі упаковки й марку обирає Комора).
  * Минулі слоти (skip) не рахуються. Товари, яких у новому плані вже не треба, отримують status dropped.

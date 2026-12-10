@@ -1,7 +1,7 @@
 // План тижня: рядки mealPlan ↔ слоти й картки.
 import { describe, it, expect } from 'vitest';
 import { buildLibrary } from '../src/core/recipes.js';
-import { mondayOf, weekLabel, planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought } from '../src/core/plan.js';
+import { mondayOf, weekLabel, planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, habitWeek } from '../src/core/plan.js';
 
 const cards = buildLibrary({
   recipes: [{ id: 'oat', name: 'Вівсянка', category: 'breakfast' }, { id: 'rice', name: 'Рис', category: 'lunchbox' }, { id: 'pan', name: 'Млинці', category: 'weekend' }],
@@ -47,5 +47,25 @@ describe('план тижня', () => {
       { id: 'c', productId: 'q', type: 'undone', value: 'b', date: '2026-12-07' },
     ]);
     expect(m.get('q')).toBe('2026-12-01');
+  });
+  it('«За звичними днями»: найчастіша страва дня й слоту з минулих планів', () => {
+    const cards2 = buildLibrary({
+      recipes: [{ id: 'oat', name: 'Вівсянка', category: 'breakfast' }, { id: 'egg', name: 'Яйця', category: 'breakfast' }, { id: 'rice', name: 'Рис', category: 'lunchbox' }],
+      ingredients: [], steps: [], products: [],
+    });
+    const idx = planIndex([
+      { date: '2026-11-30', slot: 'breakfast', recipeId: 'oat' },
+      { date: '2026-12-07', slot: 'breakfast', recipeId: 'egg' },
+      { date: '2026-11-23', slot: 'breakfast', recipeId: 'egg' },
+      { date: '2026-12-01', slot: 'breakfast', recipeId: 'oat' },
+      { date: '2026-12-08', slot: 'breakfast', recipeId: 'egg' },
+      { date: '2026-12-08', slot: 'lunchbox', recipeId: 'rice', status: 'dropped' },
+      { date: '2026-12-14', slot: 'breakfast', recipeId: 'oat' }, // той самий тиждень — не рахується
+    ]);
+    const plan = habitWeek('2026-12-14', idx, cards2);
+    expect(plan['2026-12-14/breakfast']).toBe('egg/'); // 2 проти 1
+    expect(plan['2026-12-15/breakfast']).toBe('egg/'); // 1:1, пізніша
+    expect(plan['2026-12-15/lunchbox']).toBeUndefined();
+    expect(habitWeek('2026-12-14', planIndex([]), cards2)).toBeNull();
   });
 });

@@ -8,17 +8,16 @@ import { planLinks, applyLinks } from '../core/link.js';
 import { outOfStock, todayISO, stockState, inRecipesOf } from '../core/stock.js';
 import { freezeToday, thawTomorrow, freezerRow } from '../core/freezer.js';
 import { mergeSets } from '../core/sets.js';
-import { applyDays, foldSets, setDishDays } from '../core/today.js';
+import { applyDays, foldSets } from '../core/today.js';
 import { seedRows } from '../core/seed.js';
 import * as S from '../core/session.js';
 import { startAlarm, stopAlarm } from '../alarm.js';
 import { keepAwake } from '../wakelock.js';
 import { Library } from './Library.jsx';
-import { Week } from './Week.jsx';
 import { Plan } from './Plan.jsx';
 import { makeContext, generateWeek, alternatives as altOf, planSummary, slotsToRebuild, rebuildWeek, homeSwaps, dishNeeds } from '../core/generator.js';
 import { availableAt, shortOf, fromHome } from '../core/fromHome.js';
-import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses } from '../core/plan.js';
+import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, habitWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses } from '../core/plan.js';
 import { dietOf, dayBudget, weekPortions, scaleDish } from '../core/portions.js';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
@@ -509,9 +508,9 @@ export function App() {
 
   const confirmed = useMemo(() => weekFromIndex(planIdx, shown, cards), [planIdx, shown, cards]);
   const past = useMemo(() => new Set(shown <= today ? pastSlots(shown, today) : []), [shown, today]);
-  // Без підтвердженого плану цей тиждень — це звичні дні страв (так Піч працювала до генератора).
+  // Без підтвердженого плану цей тиждень — за звичними днями: що найчастіше стояло в цей день (habitWeek).
   // Наступний тиждень порожній, доки його не складе генератор чи не оберуть страви самі (10 грудня).
-  const habitual = useMemo(() => daysWeek(shown, cards), [shown, cards]);
+  const habitual = useMemo(() => habitWeek(shown, planIdx, cards), [shown, planIdx, cards]);
   const fromDays = shown === thisWeek ? habitual : null;
   const planView = useMemo(() => {
     if (!genCtx) return null;
@@ -608,20 +607,6 @@ export function App() {
     if (confirmed) return writePlan(rowsOf(shown, { [slotId]: confirmed.plan[slotId] }, on ? { [slotId]: true } : {}, cards));
     if (fromDays) return setDraft({ weekStart: shown, plan: fromDays, locked: on ? { [slotId]: true } : {}, seed: 0 });
     return null;
-  }
-
-  // Дні страв (екран «Тиждень»). На прикладах — лише в копії на планшеті, у таблицю не йде.
-  async function changeDays(card, days) {
-    const op = setDishDays(view?.recipes || [], card, days);
-    if (rowsRef.current?.demo) {
-      const next = { ...rowsRef.current, recipes: applyDays(rowsRef.current.recipes || [], [op]) };
-      rowsRef.current = next;
-      setRows(next);
-      await setMeta('rows', next);
-      return;
-    }
-    await enqueue([{ kind: 'days', data: op }]);
-    flush();
   }
 
   // Зв'язки продуктів, вибрані вручну
@@ -752,13 +737,11 @@ export function App() {
         weeks={weeks} shown={shown} onShow={setShownWeek} view={planView} past={past} today={today} cards={cards} busy={genBusy}
         alternatives={(id) => (planView && genCtx ? altOf(planView.plan, id, genCtx) : [])}
         onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards), fromDays)} onDiscard={() => setDraft(null)} onUseDays={!fromDays && habitual ? () => setDraft({ weekStart: shown, plan: habitual, locked: {}, seed: 0 }) : null} onSwap={swapDish} onLock={lockDish}
-        onDays={() => setScreen('days')} onBack={() => setScreen('library')}
+        onBack={() => setScreen('library')}
         autoMode={autoMode} onAutoMode={setGeneratorMode} onReset={resetPlan}
         portions={planView?.portions} goal={goal} portionsOn={portionsOn} onPortions={rows?.demo ? null : setPortionsMode}
       />
     );
-  } else if (screen === 'days') {
-    body = <Week cards={cards} onDays={changeDays} onBack={() => setScreen('week')} />;
   } else {
     body = (
       <Library
