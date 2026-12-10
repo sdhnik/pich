@@ -18,11 +18,12 @@ export async function pullRecipes(h) {
     ingredients: r.ingredients.map(strip),
     steps: r.steps.map(strip),
     sets: r.sets.filter((x) => x.id && !x.deletedAt).map(strip),
-    products: r.products.filter((p) => p.id && !BOOL(p.deleted)).map(({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable }) => ({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable })),
+    products: r.products.filter((p) => p.id && !BOOL(p.deleted)).map(({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable, outsideRecipes }) => ({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable, outsideRecipes })),
     events: r.events.filter((e) => e.id).map(({ id, date, productId, type, value }) => ({ id, date, productId, type, value })),
     // генератор меню: план тижня й коли яку страву готували востаннє
     mealPlan: (r.mealPlan || []).filter((x) => x.id).map(strip),
-    cooklog: (r.cooklog || []).filter((x) => x.recipeId).map(({ at, recipeId }) => ({ at, recipeId })),
+    // used — грами з готування: залишок товарів страв = куплене − приготоване (Піч 0.14)
+    cooklog: (r.cooklog || []).filter((x) => x.recipeId).map(({ id, at, recipeId, used }) => ({ id, at, recipeId, used })),
     buyRequests: (r.buyRequests || []).filter((x) => x.id).map(strip),
     settings: (r.settings || []).filter((x) => x.id).map(strip), // generatorMode: auto / manual; portionsMode: goal / off
     // етап 7: ціль Безміна для порцій — ціль тижня, тренування й ранкові відповіді про перекуси

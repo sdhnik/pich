@@ -234,7 +234,11 @@ export function App() {
   }, [cards, rows]);
   const today = todayISO(new Date(now));
   // Списання приготованого (з 11 грудня): залишок товарів страв = куплене − приготоване, як у Коморі.
-  const cookRows = useMemo(() => (rows ? [...(rows.cooklog || []), ...pending('cooklog')] : []), [rows, outbox]);
+  const cookRows = useMemo(() => {
+    if (!rows) return [];
+    const seen = new Set((rows.cooklog || []).map((r) => String(r.id || '')));
+    return [...(rows.cooklog || []), ...pending('cooklog').filter((r) => !seen.has(String(r.id)))];
+  }, [rows, outbox]);
   const stockOpts = useMemo(() => (view ? { cooklog: cookRows, inRecipes: inRecipesOf(view.recipes || [], view.ingredients || []) } : {}), [view, cookRows]);
   const maybeOut = useMemo(() => (rows && !rows.demo ? outOfStock(rows.products, rows.events, today, stockOpts) : new Set()), [rows, today, stockOpts]);
   const linksAsk = useMemo(() => (view && !rows.demo && (rows.products || []).length ? planLinks(view.ingredients, rows.products).ask : []), [view]);
