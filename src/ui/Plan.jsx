@@ -65,8 +65,9 @@ function SlotDialog({ slot, card, locked, alts, all, onSwap, onLock, onClose }) 
  * weeks — [{ weekStart, title, label }], shown — weekStart, view — { plan, locked, draft, summary } або null.
  * past — Set слотів, що вже не міняються.
  */
-export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onDays, onBack, autoMode, onAutoMode, portions = new Map(), goal = null, portionsOn = true, onPortions }) {
+export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onDays, onBack, autoMode, onAutoMode, onReset, portions = new Map(), goal = null, portionsOn = true, onPortions }) {
   const [slotOpen, setSlotOpen] = useState(null);
+  const [resetAsk, setResetAsk] = useState(false);
   const byKey = new Map(cards.map((c) => [c.key, c]));
   const slots = weekSlots(shown);
   const days = [];
@@ -158,11 +159,15 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
               ) : (
                 <>
                   <span class="plan-ok"><Ico name="check" size={22} color="#3FA374" width={2.6} /> План підтверджено</span>
+                  {shown > today && (resetAsk
+                    ? <button class="btn danger" onClick={() => { setResetAsk(false); onReset(); }}>Точно скинути?</button>
+                    : <button class="btn soft" onClick={() => setResetAsk(true)}>Скинути план</button>)}
                   <button class="btn soft" disabled={busy} onClick={onGenerate}>{busy ? 'Складаю…' : 'Скласти заново'}</button>
                 </>
               )}
             </div>
             {view.draft && <small class="plan-hint">Закріплені страви лишаються на місці, коли складаєте ще раз.</small>}
+            {resetAsk && <small class="plan-hint">План і закупи цього тижня зникнуть.{autoMode ? ' У суботу Піч складе новий сама.' : ''}</small>}
           </div>
         )}
 

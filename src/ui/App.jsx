@@ -595,6 +595,15 @@ export function App() {
     await setDraft(null);
   }
 
+  /** «Скинути план» майбутнього тижня: слоти й закупи — dropped (автоматика в суботу складе новий). */
+  async function resetPlan() {
+    const old = weekFromIndex(planIdx, shown, cards);
+    if (!old) return;
+    const toWrite = Object.keys(old.plan).map((id) => { const [date, slot] = id.split('/'); return { id, date, slot, recipeId: '', portion: '', status: 'dropped', locked: '' }; });
+    await writePlan(toWrite, {});
+    if (draft?.weekStart === shown) await setDraft(null);
+  }
+
   function swapDish(slotId, key) {
     if (draft?.weekStart === shown) return setDraft({ ...draft, plan: { ...draft.plan, [slotId]: key } });
     if (confirmed) return writePlan(rowsOf(shown, { [slotId]: key }, confirmed.locked, cards), { ...confirmed.plan, [slotId]: key });
@@ -754,7 +763,7 @@ export function App() {
         alternatives={(id) => (planView && genCtx ? altOf(planView.plan, id, genCtx) : [])}
         onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards), fromDays)} onDiscard={() => setDraft(null)} onSwap={swapDish} onLock={lockDish}
         onDays={() => setScreen('days')} onBack={() => setScreen('library')}
-        autoMode={autoMode} onAutoMode={setGeneratorMode}
+        autoMode={autoMode} onAutoMode={setGeneratorMode} onReset={resetPlan}
         portions={planView?.portions} goal={goal} portionsOn={portionsOn} onPortions={rows?.demo ? null : setPortionsMode}
       />
     );
