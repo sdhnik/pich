@@ -5,7 +5,7 @@ import { hospoda, AuthNeeded } from '../hospoda.js';
 import { legacyConnection, migrate } from '../migrate.js';
 import { buildLibrary } from '../core/recipes.js';
 import { planLinks, applyLinks } from '../core/link.js';
-import { outOfStock, todayISO, stockUnits } from '../core/stock.js';
+import { outOfStock, todayISO, stockUnits, inRecipesOf } from '../core/stock.js';
 import { mergeSets } from '../core/sets.js';
 import { applyDays, foldSets, setDishDays } from '../core/today.js';
 import { seedRows } from '../core/seed.js';
@@ -16,7 +16,7 @@ import { Library } from './Library.jsx';
 import { Week } from './Week.jsx';
 import { Plan } from './Plan.jsx';
 import { makeContext, generateWeek, alternatives as altOf, planSummary, homeGrams, slotsToRebuild, rebuildWeek } from '../core/generator.js';
-import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, requestsOf, mondayOf, weekLabel, keyOf } from '../core/plan.js';
+import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses } from '../core/plan.js';
 import { dietOf, dayBudget, weekPortions, scaleDish } from '../core/portions.js';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
@@ -233,7 +233,10 @@ export function App() {
     return new Map(cards.map((c) => [c.key, dishNutrition(c, byId)]));
   }, [cards, rows]);
   const today = todayISO(new Date(now));
-  const maybeOut = useMemo(() => (rows && !rows.demo ? outOfStock(rows.products, rows.events, today) : new Set()), [rows, today]);
+  // Списання приготованого (з 11 грудня): залишок товарів страв = куплене − приготоване, як у Коморі.
+  const cookRows = useMemo(() => (rows ? [...(rows.cooklog || []), ...pending('cooklog')] : []), [rows, outbox]);
+  const stockOpts = useMemo(() => (view ? { cooklog: cookRows, inRecipes: inRecipesOf(view.recipes || [], view.ingredients || []) } : {}), [view, cookRows]);
+  const maybeOut = useMemo(() => (rows && !rows.demo ? outOfStock(rows.products, rows.events, today, stockOpts) : new Set()), [rows, today, stockOpts]);
   const linksAsk = useMemo(() => (view && !rows.demo && (rows.products || []).length ? planLinks(view.ingredients, rows.products).ask : []), [view]);
 
   /* ---------- План тижня (генератор) ---------- */
@@ -273,7 +276,8 @@ export function App() {
     const shop = weekStart > today ? addDays(weekStart, -1) : today; // запаси на день закупів (або на сьогодні)
     return makeContext({
       weekStart, dishes: cards, recipes: view.recipes || [], products,
-      home: homeGrams(products, stockUnits(products, rows.events || [], shop)),
+      // Запас на день закупів — уже без страв плану, які ще приготуємо до нього.
+      home: homeGrams(products, stockUnits(products, rows.events || [], shop, { ...stockOpts, planned: plannedUses(planIdx, cards, productsById, today, shop, cookRows) })),
       bought: lastBought(rows.events || []), cooklog: rows.cooklog || [], seed,
     });
   };

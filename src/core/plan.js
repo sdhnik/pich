@@ -1,7 +1,8 @@
 // План тижня (вкладка mealPlan) і чернетка генератора: перетворення між рядками таблиці,
 // слотами генератора й картками страв. Чисті функції.
 
-import { addDays, daysBetween, weekSlots, fits, planProducts } from './generator.js';
+import { addDays, daysBetween, weekSlots, fits, planProducts, dishNeeds } from './generator.js';
+import { scaleDish } from './portions.js';
 
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
 const bool = (v) => ['true', '1', 'так'].includes(str(v).toLowerCase());
@@ -140,3 +141,30 @@ export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = ne
   }
   return out;
 }
+
+/**
+ * Страви плану, що ще не приготовані, від сьогодні до дати to (день закупів — включно, якщо він пізніше за сьогодні):
+ * [{ date, recipeId, uses: Map productId → грами з порцією }]. Залишок на день закупів рахується вже без них.
+ * Страва вважається приготованою, якщо в журналі є той самий recipeId того ж дня.
+ */
+export function plannedUses(index, cards, productsById, today, to, cooklog = []) {
+  if (!(to > today)) return [];
+  const cooked = new Set(cooklog.map((r) => `${localDate(r.at)}/${str(r.recipeId)}`));
+  const byKey = new Map(cards.map((c) => [c.key, c]));
+  const out = [];
+  for (const r of index.values()) {
+    if (!r.recipeId || r.status === 'dropped' || r.date < today || r.date > to) continue;
+    if (cooked.has(`${r.date}/${r.recipeId}`)) continue;
+    const card = byKey.get(keyOf(r.recipeId, cards));
+    if (!card) continue;
+    const p = Number(String(r.portion || '').replace(',', '.'));
+    out.push({ date: r.date, recipeId: r.recipeId, uses: dishNeeds(p > 0 && p !== 1 ? scaleDish(card, p) : card, productsById) });
+  }
+  return out;
+}
+
+const localDate = (at) => {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return str(at).slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
