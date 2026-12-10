@@ -81,12 +81,24 @@ export function fits(dish, slot) {
 
 const UNIT_GRAMS = { g: 1, kg: 1000, ml: 1, l: 1000 };
 
+/** Розмір упаковки марки codeNow (codeLabels — JSON { код: { packSize, … } }) або undefined. */
+export function nowPackSize(r) {
+  const code = str(r.codeNow);
+  if (!code || code === '-') return undefined;
+  try {
+    const m = JSON.parse(str(r.codeLabels) || '{}');
+    const size = num(m?.[code]?.packSize);
+    return size > 0 ? size : undefined;
+  } catch { return undefined; }
+}
+
 /** Рядок products → те, що потрібно генератору. */
 export function parseGenProduct(r) {
   const unit = str(r.unit) || 'pcs';
   const piece = num(r.gramsPerPiece);
   const perUnit = unit === 'pcs' ? (piece > 0 ? piece : undefined) : UNIT_GRAMS[unit];
-  const packSize = num(r.packSize) || 1;
+  // Упаковка марки, що зараз удома (codeNow з етикеток Комори), інакше звичайна (ревю 10 грудня).
+  const packSize = nowPackSize(r) || num(r.packSize) || 1;
   const shelf = num(r.shelfLifeDays);
   const storage = str(r.storage) || 'cupboard';
   return {

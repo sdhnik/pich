@@ -218,6 +218,7 @@ export function Library({ notice, onNoticeClose, fridge, onFridge, onUndoSwap, f
           <div class="note-card" key={f.key}>
             <span><b>Дістань з морозилки на завтра:</b> {f.name}, {f.grams} г</span>
             <button class="btn soft small" onClick={() => onFridge(f)}>Добре</button>
+            <button class="btn soft small" onClick={() => onFridge(f, 'gone')}>Його там немає</button>
           </div>
         ))}
 

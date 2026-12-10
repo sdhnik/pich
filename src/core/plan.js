@@ -127,13 +127,18 @@ export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = ne
   const missing = new Set(old.filter((r) => str(r.forWeek) === weekStart && str(r.status) === 'missing').map((r) => str(r.productId)));
   for (const [pid, r] of planProducts(future, ctx)) {
     const p = ctx.products.get(pid);
-    if (!p?.perUnit || r.unknown || !(r.fromBuyG > 0)) continue;
-    const qty = Math.round((r.fromBuyG / p.perUnit) * 100) / 100;
-    if (!(qty > 0)) continue;
+    // Не порахували (немає ваги штуки чи грамів) — рядка немає: Комора купує такий товар за звичним споживанням.
+    if (!p?.perUnit || r.unknown) continue;
+    const qty = Math.max(0, Math.round((r.fromBuyG / p.perUnit) * 100) / 100);
     seen.add(pid);
     // need — уся потреба плану: Комора порівнює її зі своїм живим запасом (товари довгого зберігання).
     const need = Math.round((r.need / p.perUnit) * 100) / 100;
-    out.push({ id: `${weekStart}/${pid}`, productId: pid, qty: String(qty), need: String(need), reason: 'plan', forWeek: weekStart, status: missing.has(pid) ? 'missing' : 'open', createdAt: now, updatedAt: now });
+    // qty 0 (reason stock) — вистачає того, що вдома: Комора не купує, але знає, що товар пораховано.
+    const prev = old.find((x) => str(x.id) === `${weekStart}/${pid}`);
+    // Той самий запит без змін зберігає дату створення: покупка до неї вже не рахується виконанням (ревю, п. 6).
+    const same = prev && str(prev.status) !== 'dropped' && Math.abs(Number(str(prev.qty).replace(',', '.')) - qty) < 1e-9 && str(prev.createdAt);
+    const createdAt = same ? str(prev.createdAt) : now;
+    out.push({ id: `${weekStart}/${pid}`, productId: pid, qty: String(qty), need: String(need), reason: qty > 0 ? 'plan' : 'stock', forWeek: weekStart, status: missing.has(pid) ? 'missing' : 'open', createdAt, updatedAt: now });
   }
   for (const r of old) {
     if (str(r.forWeek) !== weekStart || ['dropped', 'missing'].includes(str(r.status)) || seen.has(str(r.productId))) continue;

@@ -24,7 +24,10 @@ export function parseProduct(r) {
     packSize: num(r.packSize) ?? 1, daysPerPack: num(r.daysPerPack), perWeek: num(r.perWeek),
     archived: String(r.archived).toLowerCase() === 'true', pantry: String(r.pantry).toLowerCase() === 'true',
     unit: String(r.unit || 'pcs'), gramsPerPiece: num(r.gramsPerPiece), storage: String(r.storage || 'cupboard'),
-    shelfLifeDays: num(r.shelfLifeDays), outsideRecipes: ['true', '1', 'так'].includes(String(r.outsideRecipes ?? '').toLowerCase()),
+    shelfLifeDays: num(r.shelfLifeDays),
+    // «купую й одразу з'їдаю» (Комора, дні тижня): залишку немає, як у Коморі (ревю 10 грудня)
+    eatNow: String(r.buyDays ?? '').split(/[,\s]+/).map(Number).some((d) => d >= 1 && d <= 7),
+    outsideRecipes: ['true', '1', 'так'].includes(String(r.outsideRecipes ?? '').toLowerCase()),
   };
 }
 
@@ -313,6 +316,23 @@ export function inRecipesOf(recipes = [], ingredients = []) {
   return out;
 }
 
+/**
+ * «Немає вдома» з журналу готування → подія «закінчилось» того дня, з тим самим id, що створює Комора
+ * (cook-<запис>-<товар>). Так Піч бачить це одразу, не чекаючи синхронізації Комори на телефоні (ревю 10 грудня).
+ */
+export function missingEvents(cooklog = [], events = []) {
+  const have = new Set(events.map((e) => String(e?.id ?? '')));
+  const out = [];
+  for (const r of cooklog || []) {
+    if (!r?.id) continue;
+    for (const pid of String(r.missing || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+      const id = `cook-${r.id}-${pid}`;
+      if (!have.has(id)) out.push({ id, productId: pid, date: localISO(r.at), type: 'ranOut', value: null });
+    }
+  }
+  return out;
+}
+
 const byProductEvents = (events) => {
   const byProduct = new Map();
   for (const e of events) {
@@ -330,12 +350,12 @@ const byProductEvents = (events) => {
  */
 export function stockState(productRows = [], events = [], date = todayISO(), opts = {}) {
   const products = productRows.map(parseProduct);
-  const byProduct = byProductEvents(events);
+  const byProduct = byProductEvents(events.concat(missingEvents(opts.cooklog, events)));
   const cook = opts.cooklog || opts.planned || opts.freezer ? cookByProduct(products, opts.cooklog || [], opts.planned || [], opts.freezer || []) : new Map();
   const inRecipes = opts.inRecipes || null;
   const out = new Map();
   for (const p of products) {
-    if (p.archived || !byProduct.has(p.id)) continue;
+    if (p.archived || p.eatNow || !byProduct.has(p.id)) continue;
     const mode = deductMode(p, inRecipes);
     const { rate, stock, frozen, lots, history } = replay(p, byProduct.get(p.id), date, cook.get(p.id) || null, mode);
     // Точний залишок: зі списанням і з покупкою чи перевіркою після дати списання (раніше — оцінка за швидкістю).

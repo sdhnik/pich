@@ -209,6 +209,14 @@ describe('запити на покупку під план', () => {
     expect(by.pasta.qty).toBe('80');
     expect(by.salmon).toMatchObject({ status: 'dropped' });
   });
+  it('вдома вистачає — рядок qty 0 (reason stock); той самий запит зберігає дату створення', () => {
+    const ctx = ctxOf({ home: new Map([['rice', 1000]]) });
+    const plan = { '2026-12-14/lunchbox': 'feta1/', '2026-12-15/lunchbox': 'feta2/' };
+    const rows = requestsOf('2026-12-14', plan, ctx, { now: 'T2', old: [{ id: '2026-12-14/feta', productId: 'feta', qty: '200', forWeek: '2026-12-14', status: 'open', createdAt: 'T1' }] });
+    const by = Object.fromEntries(rows.map((r) => [r.productId, r]));
+    expect(by.rice).toMatchObject({ qty: '0', reason: 'stock', status: 'open' });
+    expect(by.feta).toMatchObject({ qty: '200', createdAt: 'T1', updatedAt: 'T2' });
+  });
   it('минулі слоти не рахуються', () => {
     const ctx = ctxOf();
     const rows = requestsOf('2026-12-14', { '2026-12-14/lunchbox': 'feta1/' }, ctx, { skip: ['2026-12-14/lunchbox'] });

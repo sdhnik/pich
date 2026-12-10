@@ -18,12 +18,13 @@ export async function pullRecipes(h) {
     ingredients: r.ingredients.map(strip),
     steps: r.steps.map(strip),
     sets: r.sets.filter((x) => x.id && !x.deletedAt).map(strip),
-    products: r.products.filter((p) => p.id && !BOOL(p.deleted)).map(({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable, outsideRecipes }) => ({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable, outsideRecipes })),
-    events: r.events.filter((e) => e.id).map(({ id, date, productId, type, value }) => ({ id, date, productId, type, value })),
+    products: r.products.filter((p) => p.id && !BOOL(p.deleted)).map(({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable, outsideRecipes, buyDays, codeNow, codeLabels }) => ({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable, outsideRecipes, buyDays, codeNow, codeLabels })),
+    // без дублів за id: повторно дописаний рядок не подвоює покупку (ревю 10 грудня)
+    events: [...new Map(r.events.filter((e) => e.id).map(({ id, date, productId, type, value, createdAt }) => [String(id), { id, date, productId, type, value, createdAt }])).values()],
     // генератор меню: план тижня й коли яку страву готували востаннє
     mealPlan: (r.mealPlan || []).filter((x) => x.id).map(strip),
     // used — грами з готування: залишок товарів страв = куплене − приготоване (Піч 0.14)
-    cooklog: (r.cooklog || []).filter((x) => x.recipeId).map(({ id, at, recipeId, used }) => ({ id, at, recipeId, used })),
+    cooklog: (r.cooklog || []).filter((x) => x.recipeId).map(({ id, at, recipeId, used, missing }) => ({ id, at, recipeId, used, missing })),
     buyRequests: (r.buyRequests || []).filter((x) => x.id).map(strip),
     freezer: (r.freezer || []).filter((x) => x.id).map(strip), // заморожені залишки (пише Піч)
     settings: (r.settings || []).filter((x) => x.id).map(strip), // generatorMode: auto / manual; portionsMode: goal / off

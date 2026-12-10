@@ -143,7 +143,7 @@ export function App() {
         const buyRows = sent.filter((o) => o.kind === 'buy').map((o) => o.data);
         const settingRows = sent.filter((o) => o.kind === 'setting').map((o) => o.data);
         // журнал готування (грами для списання) і морозилка — теж, щоб залишки не стрибали до наступного читання
-        const cookRowsSent = sent.filter((o) => o.kind === 'cooklog').map((o) => ({ id: o.data.id, at: o.data.at, recipeId: o.data.recipeId, used: o.data.used }));
+        const cookRowsSent = sent.filter((o) => o.kind === 'cooklog').map((o) => ({ id: o.data.id, at: o.data.at, recipeId: o.data.recipeId, used: o.data.used, missing: o.data.missing }));
         const freezerSent = sent.filter((o) => o.kind === 'freezer').map((o) => o.data);
         if (rowsRef.current && (links.length || sets.length || days.length || planRows.length || buyRows.length || settingRows.length || cookRowsSent.length || freezerSent.length)) {
           const r = rowsRef.current;
@@ -314,7 +314,13 @@ export function App() {
     const next = [...asked.slice(-50), item.key];
     setAsked(next);
     await setMeta('freezeAsked', next);
-    if (froze) { await enqueue([{ kind: 'freezer', data: freezerRow(item, today) }]); flush(); }
+    if (froze === 'gone') {
+      // «Його там немає» (викинули чи вже з'їли): заморожене цього товару — status thrown, план його більше не чекає.
+      const nowIso = new Date().toISOString();
+      const gone = freezerRows.filter((r) => String(r.productId) === item.productId && String(r.status || 'frozen') === 'frozen')
+        .map((r) => ({ ...r, status: 'thrown', updatedAt: nowIso }));
+      if (gone.length) { await enqueue(gone.map((data) => ({ kind: 'freezer', data }))); flush(); }
+    } else if (froze) { await enqueue([{ kind: 'freezer', data: freezerRow(item, today) }]); flush(); }
   };
 
   const ctxFor = (weekStart, seed = 0) => {
@@ -338,10 +344,15 @@ export function App() {
     const plan = weekFromIndex(planIdx, week, cards);
     if (!plan || autoBuy.current === week) return;
     const old = [...(rows.buyRequests || []), ...pending('buy')].filter((r) => String(r.forWeek) === week);
-    if (old.length && old.every((r) => r.need !== undefined && r.need !== '' || r.status === 'dropped')) return;
     autoBuy.current = week;
-    const buys = requestsOf(week, plan.plan, { ...ctxFor(week), portions: portionsFor(plan.plan) }, { old });
-    if (buys.length) enqueue(buys.map((data) => ({ kind: 'buy', data }))).then(() => flush());
+    (async () => {
+      // Піч 0.17 (ревю 10 грудня) пише й рядки «вистачає вдома» (qty 0): закупи, пораховані раніше, перераховуємо раз.
+      const v2 = (await getMeta('buyV2')) || [];
+      if (old.length && v2.includes(week) && old.every((r) => r.need !== undefined && r.need !== '' || r.status === 'dropped')) return;
+      await setMeta('buyV2', [...v2.slice(-10), week]);
+      const buys = requestsOf(week, plan.plan, { ...ctxFor(week), portions: portionsFor(plan.plan) }, { old });
+      if (buys.length) { await enqueue(buys.map((data) => ({ kind: 'buy', data }))); flush(); }
+    })();
   }, [view, planIdx, cards, thisWeek, account.sheetId]);
   function setNotice(n) {
     setNoticeState(n);
@@ -392,10 +403,15 @@ export function App() {
         const st = stockState(products, rows.events || [], today, stockOpts);
         const planned = plannedUses(planIdx, cards, productsById, today, addDays(today, 1), cookRows);
         // Ще не куплене під план (запит open, покупки після нього немає) — чекаємо закупів, а не міняємо страву.
+        // Покупка виконує запит, лише якщо записана після нього (час, а без часу — кінець дня), як у Коморі.
         const lastBuy = new Map();
-        for (const e of rows.events || []) if (e.type === 'bought' && !(lastBuy.get(e.productId) >= e.date)) lastBuy.set(e.productId, e.date);
+        for (const e of rows.events || []) {
+          if (e.type !== 'bought') continue;
+          const at = e.createdAt || `${e.date}T23:59:59.999Z`;
+          if (!(lastBuy.get(e.productId) >= at)) lastBuy.set(e.productId, at);
+        }
         const toBuy = new Set(mergePlan(rows.buyRequests || [], pending('buy'))
-          .filter((r) => String(r.status || 'open') === 'open' && Number(String(r.qty).replace(',', '.')) > 0 && !(lastBuy.get(String(r.productId)) >= String(r.createdAt || '').slice(0, 10)))
+          .filter((r) => String(r.status || 'open') === 'open' && Number(String(r.qty).replace(',', '.')) > 0 && !(lastBuy.get(String(r.productId)) >= String(r.createdAt || '')))
           .map((r) => `${r.forWeek}/${r.productId}`));
         const minus = new Map();
         const take = (uses) => { for (const [pid, g] of uses) minus.set(pid, (minus.get(pid) || 0) + g); };
@@ -611,6 +627,21 @@ export function App() {
 
   // Зв'язки продуктів, вибрані вручну
   const saveLinks = (links) => enqueue(links.map((data) => ({ kind: 'link', data }))).then(() => flush());
+
+  // Новий день і свіжі дані (ревю 10 грудня): планшет може тримати Піч відкритою добу. Раз на хвилину
+  // оновлюємо дату; повернулись до вкладки — дата й синхронізація (не частіше ніж раз на 2 хвилини).
+  const lastWake = useRef(0);
+  useEffect(() => {
+    const tick = setInterval(() => { if (!sessionRef.current) setNow(Date.now()); }, 60000);
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      setNow(Date.now());
+      if (Date.now() - lastWake.current > 120000) { lastWake.current = Date.now(); runSync(); }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => { clearInterval(tick); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('online', onVisible); };
+  }, []);
 
   // Годинник: щосекунди, поки є сесія.
   useEffect(() => {

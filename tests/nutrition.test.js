@@ -107,3 +107,31 @@ describe('журнал готування', () => {
     expect(e.kcal).toBe('');
   });
 });
+
+describe('журнал: грами без поля рецепта (ревю 10 грудня)', () => {
+  it('«½ шт.» і «1 ч. л.» списуються за оцінкою, як рахує генератор', () => {
+    const card = { key: 'x/', recipeId: 'x', name: 'X', stages: [], steps: [], ingredients: [
+      { key: 'a', productId: 'lemon', name: 'Лимон', qty: '½ шт.', note: '', grams: undefined },
+      { key: 'b', productId: 'cumin', name: 'Кмин', qty: '1 ч. л.', note: '', grams: undefined },
+      { key: 'c', productId: 'egg', name: 'Яйця', qty: '3 шт.', note: '', grams: 165 },
+      { key: 'd', productId: 'pars', name: 'Петрушка', qty: '', note: '', grams: undefined },
+    ] };
+    let s = S.newSession([card], 0);
+    for (const k of ['a', 'b', 'c', 'd']) s = S.toggleProduct(s, 0, k);
+    const [e] = S.cooklogEntries(s, 0, [{ id: 'lemon', gramsPerPiece: '100' }, { id: 'cumin' }, { id: 'egg' }, { id: 'pars' }]);
+    expect(e.used).toBe('lemon=50;cumin=5;egg=165');
+  });
+});
+
+describe('«Немає вдома» одразу в запасах Печі (ревю 10 грудня)', async () => {
+  const { stockState } = await import('../src/core/stock.js');
+  it('закінчилось з журналу, без події Комори, і без дубля, коли подія вже є', () => {
+    const products = [{ id: 'egg', unit: 'pcs', packSize: '10', gramsPerPiece: '55' }];
+    const events = [{ id: 'a', date: '2026-12-01', productId: 'egg', type: 'added' }, { id: 'b', date: '2026-12-12', productId: 'egg', type: 'bought', value: '1' }];
+    const cooklog = [{ id: 's1-0', at: '2026-12-13T08:00:00Z', recipeId: 'x', used: '', missing: 'egg' }];
+    const opts = { cooklog, inRecipes: new Set(['egg']) };
+    expect(stockState(products, events, '2026-12-13', opts).get('egg').stock).toBe(0);
+    const withKomora = [...events, { id: 'cook-s1-0-egg', date: '2026-12-13', productId: 'egg', type: 'ranOut' }];
+    expect(stockState(products, withKomora, '2026-12-13', opts).get('egg').stock).toBe(0);
+  });
+});

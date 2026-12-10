@@ -2,7 +2,7 @@
 // Таймер зберігає абсолютний час завершення (endsAt), тож переживає сон і перезавантаження вкладки.
 
 import { isPrepStage, tagText } from './recipes.js';
-import { dishNutrition } from './nutrition.js';
+import { dishNutrition, ingredientGrams } from './nutrition.js';
 
 export const MAX_DISHES = 2; // готуємо щонайбільше дві страви за раз
 export const MIN_SWITCH_SEC = 60; // чекати лишилось від хвилини — є сенс перейти до іншої страви
@@ -228,13 +228,18 @@ export function waitHint(s, now = Date.now()) {
  */
 export function cooklogEntries(s, now = Date.now(), products = []) {
   const at = new Date(s.finishedAt ?? now).toISOString();
+  const byId = new Map((products || []).map((p) => [String(p.id), p]));
   return s.dishes.map((d, di) => {
     const missing = new Set();
     const used = new Map();
     for (const x of d.ingredients) {
       if (!x.productId) continue;
       if (isMissing(s, di, x.key)) { missing.add(x.productId); continue; }
-      if (x.grams > 0 && isChecked(s, di, x.key)) used.set(x.productId, (used.get(x.productId) || 0) + x.grams);
+      if (!isChecked(s, di, x.key)) continue;
+      // Грами — як рахує генератор (dishNeeds): поле рецепта, а без нього оцінка з кількості («½ шт.», «1 ч. л.»).
+      // Інакше товар без грамів у рецепті ніколи не списувався б, а план вважав би його витраченим.
+      const g = x.grams > 0 ? x.grams : ingredientGrams(x, byId.get(x.productId)).grams;
+      if (g > 0) used.set(x.productId, (used.get(x.productId) || 0) + g);
     }
     const n = dishNutrition(d, products, { skip: (x) => isMissing(s, di, x.key) || (x.optional && !isChecked(s, di, x.key)) });
     const counted = n.items.length > 0;
