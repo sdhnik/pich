@@ -1,0 +1,41 @@
+// Діагностика «З того, що є» для однієї страви (завдання «Перевірити страву», .github/workflows/check-dish.yml):
+// для кожного продукту страви — з яким товаром Комори він зв'язаний, скільки треба й скільки вдома за Піччю.
+// Нічого не пише в таблицю. DISH — частина назви страви.
+import { sheetsApi } from 'hospoda-core';
+import { pullRecipes } from '../src/sync.js';
+import { serviceToken } from './auto-menu.js';
+import { buildLibrary } from '../src/core/recipes.js';
+import { planLinks, applyLinks } from '../src/core/link.js';
+import { stockState, inRecipesOf, todayISO } from '../src/core/stock.js';
+import { dishNeeds } from '../src/core/generator.js';
+import { availableAt, fromHome } from '../src/core/fromHome.js';
+import { ingredientGrams } from '../src/core/nutrition.js';
+
+const env = process.env;
+const key = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_KEY);
+const token = await serviceToken(key);
+const q = `name='Господа' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`;
+const sheetId = env.HOSPODA_SHEET_ID || (await (await fetch(`https://www.googleapis.com/drive/v3/files?${new URLSearchParams({ q, fields: 'files(id)', orderBy: 'createdTime' })}`, { headers: { Authorization: `Bearer ${token}` } })).json()).files[0].id;
+const api = sheetsApi(token);
+const h = { status: async () => ({ sheetId, signedIn: true }), read: async (names) => Object.fromEntries(Object.entries(await api.read(sheetId, names)).map(([k, v]) => [k, v.rows])) };
+const rows = await pullRecipes(h);
+const today = todayISO(new Date());
+const products = rows.products || [];
+const ingredients = applyLinks(rows.ingredients || [], planLinks(rows.ingredients || [], products).auto);
+const view = { ...rows, ingredients };
+const cards = buildLibrary(view);
+const byId = new Map(products.map((p) => [String(p.id), p]));
+const st = stockState(products, rows.events || [], today, { cooklog: rows.cooklog || [], freezer: rows.freezer || [], inRecipes: inRecipesOf(view.recipes || [], ingredients) });
+const avail = availableAt(st, today);
+const ready = new Set(fromHome(cards, avail, products, (c) => dishNeeds(c, byId)).ready.map((x) => x.card.key));
+const want = String(env.DISH || '').toLowerCase();
+for (const c of cards.filter((x) => x.name.toLowerCase().includes(want))) {
+  console.log(`\n${c.name}${c.stage ? ` (${c.stage})` : ''}: ${ready.has(c.key) ? 'Є в «З того, що є»' : 'немає в «З того, що є»'}`);
+  for (const ing of c.ingredients || []) {
+    const p = byId.get(String(ing.productId || ''));
+    const s = st.get(String(ing.productId || ''));
+    const a = avail.get(String(ing.productId || ''));
+    const g = ingredientGrams(ing, p).grams;
+    console.log(`  • ${ing.name}${ing.optional ? ' (необов\'язково)' : ''}: ${p ? `товар «${p.name}»${String(p.pantry) === 'true' ? ', завжди є вдома' : ''}` : 'НЕ зв\'язано з товаром Комори'}; треба ${g ?? '?'} г; вдома ${a ? `${a.g === Infinity ? 'є (штук без ваги)' : `${Math.round(a.g)} г`}${a.exact ? ' (точно)' : ' (оцінка)'}` : s ? `залишок ${s.stock}` : 'невідомо'}`);
+  }
+}

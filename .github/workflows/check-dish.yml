@@ -1,0 +1,31 @@
+name: Перевірити страву
+
+# Чому страва є (чи немає) у «З того, що є»: продукти страви, зв'язки з Коморою й залишки. Нічого не пише.
+on:
+  workflow_dispatch:
+    inputs:
+      dish:
+        description: 'Частина назви страви'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TZ: Asia/Nicosia
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Перевірити
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+          DISH: ${{ inputs.dish }}
+        run: node scripts/check-dish.js
