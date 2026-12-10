@@ -16,7 +16,9 @@ const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).t
 export function availableAt(state, date, minus = new Map()) {
   const out = new Map();
   for (const [pid, x] of state) {
-    if (!x.perGram || x.stock === null) continue;
+    if (x.stock === null) continue;
+    // Штуки без ваги штуки: грамів не знаємо, але чи є вдома — знаємо.
+    if (!x.perGram) { out.set(pid, { g: x.stock > 0 ? Infinity : 0, exact: false, soon: false }); continue; }
     let units; let soon = false;
     if (x.mode && x.lots) {
       const live = x.lots.filter((l) => l.frozen || l.exp >= date);
@@ -43,28 +45,26 @@ export function shortOf(needs, avail) {
 }
 
 /**
- * Страви з того, що є: { ready: [{ card, check, soon }], oneShort: [{ card, short, soon }] }.
- * ready — нічого не бракує (check — товари без відомого залишку, «перевір»); oneShort — бракує одного.
- * Вище — ті, що доїдають швидкопсувне й заморожене. needsOf(card) → Map productId → грами.
+ * Страви з того, що є (10 грудня: лише ті, для яких удома є все): { ready: [{ card, soon }], oneShort: [] }.
+ * Страва не йде, якщо хоч одного продукту бракує, або його залишок невідомий чи нульовий
+ * (крім «завжди є вдома» — pantry: сіль, спеції). Вище — ті, що доїдають швидкопсувне й заморожене.
+ * needsOf(card) → Map productId → грами.
  */
 export function fromHome(cards, avail, productRows, needsOf) {
   const byId = new Map(productRows.map((p) => [str(p.id), p]));
-  const name = (pid) => str(byId.get(pid)?.name) || pid;
-  const ready = []; const oneShort = [];
+  const ready = [];
   for (const card of cards) {
     if ((card.stages || ['']).length > 1) continue;
     const needs = needsOf(card);
     if (!needs?.size) continue;
-    const short = []; const check = []; let soon = 0;
+    let soon = 0; let ok = true;
     for (const [pid, g] of needs) {
       const a = avail.get(pid);
-      if (a && (a.exact || a.g > 0) ? lacks(g, a) : false) short.push(pid);
-      else if (!a || (!a.exact && !(a.g > 0))) { if (!bool(byId.get(pid)?.pantry)) check.push(pid); }
+      const home = a && a.g > 0 && !lacks(g, a);
+      if (!home && !bool(byId.get(pid)?.pantry)) { ok = false; break; }
       if (a?.soon) soon += 1;
     }
-    if (!short.length) ready.push({ card, check: check.map(name), soon });
-    else if (short.length === 1) oneShort.push({ card, short: short.map(name), soon });
+    if (ok) ready.push({ card, soon });
   }
-  const order = (a, b) => b.soon - a.soon || a.check?.length - b.check?.length || a.card.name.localeCompare(b.card.name, 'uk');
-  return { ready: ready.sort(order), oneShort: oneShort.sort((a, b) => b.soon - a.soon || a.card.name.localeCompare(b.card.name, 'uk')) };
+  return { ready: ready.sort((a, b) => b.soon - a.soon || a.card.name.localeCompare(b.card.name, 'uk')), oneShort: [] };
 }

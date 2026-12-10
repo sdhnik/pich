@@ -61,7 +61,7 @@ function TodayCard({ c, idx, maybeOut, extra, onPick }) {
   );
 }
 
-/** «З того, що є»: страви, для яких усе вдома (першими — що доїдають швидкопсувне й заморожене), і ті, яким бракує одного. */
+/** «З того, що є»: лише страви, для яких усе вдома (першими — що доїдають швидкопсувне й заморожене). */
 function HomeDialog({ data, sel, onPick, onClose }) {
   const card = (x, note) => {
     const c = x.card; const idx = sel.indexOf(c.key);
@@ -85,14 +85,8 @@ function HomeDialog({ data, sel, onPick, onClose }) {
           <section class="lib-section">
             <h3>Усе є вдома</h3>
             {data.ready.length === 0 && <p class="muted">Немає страви, для якої вдома є все.</p>}
-            <div class="lib-grid">{data.ready.map((x) => card(x, x.check.length ? `перевір: ${x.check.join(', ')}` : x.soon ? 'доїдає те, що скоро зіпсується' : ''))}</div>
+            <div class="lib-grid">{data.ready.map((x) => card(x, x.soon ? 'доїдає те, що скоро зіпсується' : ''))}</div>
           </section>
-          {data.oneShort.length > 0 && (
-            <section class="lib-section">
-              <h3>Бракує одного</h3>
-              <div class="lib-grid">{data.oneShort.map((x) => card(x, `бракує: ${x.short[0]}`))}</div>
-            </section>
-          )}
         </div>
       </div>
     </div>

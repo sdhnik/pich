@@ -24,15 +24,15 @@ describe('з того, що є', () => {
     // інші страви плану до цього вже заберуть
     expect(shortOf(new Map([['bulgur', 80]]), availableAt(st, '2026-12-16', new Map([['bulgur', 450]])))).toEqual(['bulgur']);
   });
-  it('список: усе є, бракує одного, перевір невідоме', () => {
+  it('список: лише страви, для яких усе вдома', () => {
     const cards = [
       { key: 'a/', name: 'Табуле', stages: [], n: new Map([['bulgur', 80], ['salt', 2]]) },
       { key: 'b/', name: 'Салат з фетою', stages: [], n: new Map([['feta', 120], ['bulgur', 50]]) },
       { key: 'c/', name: 'Невідоме', stages: [], n: new Map([['bulgur', 50], ['tahini', 30]]) },
     ];
     const r = fromHome(cards, availableAt(st, '2026-12-16'), products.concat([{ id: 'tahini', name: 'Тахіні' }]), (c) => c.n);
-    expect(r.ready.map((x) => x.card.name)).toEqual(['Табуле', 'Невідоме']);
-    expect(r.ready[1].check).toEqual(['Тахіні']);
-    expect(r.oneShort.map((x) => [x.card.name, x.short])).toEqual([['Салат з фетою', ['Фета']]]);
+    // фети бракує, тахіні невідоме — не йдуть; сіль (pantry) без залишку не заважає
+    expect(r.ready.map((x) => x.card.name)).toEqual(['Табуле']);
+    expect(r.oneShort).toEqual([]);
   });
 });
