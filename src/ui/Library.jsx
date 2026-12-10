@@ -96,7 +96,9 @@ function OtherDialog({ cards, sel, onPick, onClose }) {
   );
 }
 
-export function Library({ notice, onNoticeClose, unsent, cards, todayPlan, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+export function Library({ notice, onNoticeClose, fridge, onFridge, unsent, cards, todayPlan, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
   const [other, setOther] = useState(false);
@@ -164,6 +166,20 @@ export function Library({ notice, onNoticeClose, unsent, cards, todayPlan, maybe
             <button class="btn soft small" onClick={onNoticeClose}>Добре</button>
           </div>
         )}
+
+        {!demo && fridge?.freeze.map((f) => (
+          <div class="note-card" key={f.key}>
+            <span><b>Заморозь {f.exp === todayIso() ? 'сьогодні' : 'до завтра'}:</b> {f.name}, {f.grams} г. До кінця терміну його не приготуємо, а заморожене я поставлю в план першим.</span>
+            <button class="btn soft small" onClick={() => onFridge(f, true)}>Заморозив</button>
+            <button class="btn soft small" onClick={() => onFridge(f)}>Ні</button>
+          </div>
+        ))}
+        {!demo && fridge?.thaw.map((f) => (
+          <div class="note-card" key={f.key}>
+            <span><b>Дістань з морозилки на завтра:</b> {f.name}, {f.grams} г</span>
+            <button class="btn soft small" onClick={() => onFridge(f)}>Добре</button>
+          </div>
+        ))}
 
         {linksAsk > 0 && !demo && (
           <div class="note-card">

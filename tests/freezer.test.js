@@ -1,0 +1,30 @@
+import { describe, it, expect } from 'vitest';
+import { stockState } from '../src/core/stock.js';
+import { freezeToday, thawTomorrow, freezerRow } from '../src/core/freezer.js';
+
+const products = [{ id: 'mince', name: 'Фарш', packType: 'pack', packSize: '500', unit: 'g', storage: 'fridge', shelfLifeDays: '2', freezable: 'true', daysPerPack: '7' }];
+const events = [{ id: 'm1', productId: 'mince', date: '2026-12-13', type: 'bought', value: '1' }];
+const inRecipes = new Set(['mince']);
+const uses = (date, g) => ({ date, recipeId: 'kofta', uses: new Map([['mince', g]]) });
+
+describe('морозилка', () => {
+  it('нагадує заморозити те, що не з’їдять до кінця терміну', () => {
+    const cooklog = [{ id: 'c1', at: '2026-12-14T08:00:00', recipeId: 'kofta', used: 'mince=200' }];
+    const st = stockState(products, events, '2026-12-15', { cooklog, inRecipes });
+    expect(freezeToday(st, products, [uses('2026-12-15', 100)], '2026-12-15')).toEqual([
+      { key: 'mince/2026-12-15', productId: 'mince', name: 'Фарш', grams: 200, exp: '2026-12-15' },
+    ]);
+    // усе з’їдять — не нагадує
+    expect(freezeToday(st, products, [uses('2026-12-15', 300)], '2026-12-15')).toEqual([]);
+  });
+  it('після «Заморозив» нагадує дістати на завтра', () => {
+    const cooklog = [{ id: 'c1', at: '2026-12-14T08:00:00', recipeId: 'kofta', used: 'mince=200' }];
+    const freezer = [freezerRow({ productId: 'mince', grams: 300 }, '2026-12-15', '2026-12-15T20:00:00Z')];
+    const st = stockState(products, events, '2026-12-19', { cooklog, freezer, inRecipes });
+    expect(st.get('mince')).toMatchObject({ stock: 300, frozen: 300 });
+    expect(freezeToday(st, products, [], '2026-12-19')).toEqual([]);
+    expect(thawTomorrow(st, products, [uses('2026-12-20', 250)], '2026-12-19')).toEqual([
+      { key: 'thaw/mince/2026-12-20', productId: 'mince', name: 'Фарш', grams: 250, date: '2026-12-20' },
+    ]);
+  });
+});

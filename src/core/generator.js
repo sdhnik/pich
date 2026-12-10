@@ -44,6 +44,8 @@ export const W = {
   frozen: 1,       // м'ясо чи рибу на кінець тижня треба заморозити після закупів
   spoiled: 40,     // страва після того, як продукт зіпсувався (жорсткий фільтр, на випадок закріплених)
   jitter: 2.5,     // різноманітність між запусками («Скласти ще раз»)
+  thaw: 6,         // доїдає заморожений залишок (повна частка; понад 3 тижні в морозилці — удвічі більше)
+  thawEarly: 2,    // і чим раніше в тижні, тим краще (понеділок — повний бал)
   missing: 30,     // товар, якого не було в магазині, довелося б купувати (перебудова після закупів)
   extra: 4,        // після закупів: за кожен товар, який довелося б докупити
 };
@@ -124,19 +126,25 @@ export function dishNeeds(dish, productRows) {
  * від першої страви, що її бере. Що не доїдено вчасно — зайве (або в морозилку, якщо freezable).
  * Повертає { packs, buyG, wasteG, freezeG, spoiledUses, leftG, need }.
  */
-export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
+export function simulateProduct(p, uses, home = 0, homeExp = Infinity, frozenG = 0) {
   const sorted = [...uses].sort((a, b) => a.day - b.day);
   const need = sorted.reduce((s, u) => s + u.grams, 0);
-  const res = { packs: 0, buyG: 0, wasteG: 0, freezeG: 0, spoiledUses: 0, frozenUses: 0, leftG: 0, need, fromBuyG: 0 };
+  // thawG — скільки взято з морозилки, thawDay — першого дня; frozenLeftG — лишилось у морозилці.
+  const res = { packs: 0, buyG: 0, wasteG: 0, freezeG: 0, spoiledUses: 0, frozenUses: 0, leftG: 0, need, fromBuyG: 0, thawG: 0, thawDay: null, frozenLeftG: 0 };
   if (!p?.packG) return { ...res, unknown: true };
   const shelfEnd = p.shelf ?? Infinity;
   if (byWeight(p)) {
     let homeLeft = home;
+    let frozenLeft = frozenG;
     for (const u of sorted) {
       const fresh = u.day <= homeExp ? Math.min(homeLeft, u.grams) : 0;
       homeLeft -= fresh;
-      if (u.grams > fresh) { res.buyG += u.grams - fresh; res.fromBuyG += u.grams - fresh; if (u.day > shelfEnd) res.spoiledUses += 1; }
+      const thaw = Math.min(frozenLeft, u.grams - fresh);
+      if (thaw > 0) { frozenLeft -= thaw; res.thawG += thaw; if (res.thawDay === null) res.thawDay = u.day; }
+      const got = fresh + thaw;
+      if (u.grams > got) { res.buyG += u.grams - got; res.fromBuyG += u.grams - got; if (u.day > shelfEnd) res.spoiledUses += 1; }
     }
+    res.frozenLeftG = frozenLeft;
     if (homeLeft > 0 && homeExp < 9) res.wasteG += homeLeft; else res.leftG = homeLeft;
     return res;
   }
@@ -144,6 +152,8 @@ export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
   const lots = [];
   let rest = home;
   while (rest > 1e-6) { const g = Math.min(p.packG, rest - Math.floor((rest - 1e-6) / p.packG) * p.packG); lots.push({ g, exp: homeExp, opened: false }); rest -= g; }
+  // Заморожений залишок: після свіжого домашнього, раніше за куплене; розморожений живе DEFROST_DAYS.
+  if (frozenG > 1e-6) lots.push({ g: frozenG, exp: Infinity, opened: false, frozen: true, fromFreezer: true });
   // Залишок, що псується: зайве, а якщо можна заморозити — у морозилку, і далі він придатний.
   const drop = (lot, end = false) => {
     if (lot.g <= 0) return;
@@ -173,12 +183,14 @@ export function simulateProduct(p, uses, home = 0, homeExp = Infinity) {
       }
       const take = Math.min(lot.g, g); lot.g -= take; g -= take;
       if (lot.bought) res.fromBuyG += take;
+      if (lot.fromFreezer) { res.thawG += take; if (res.thawDay === null) res.thawDay = u.day; }
     }
   }
   // Після неділі: що не доживе до вівторка наступного тижня — зайве.
   for (const lot of lots) {
     if (lot.g <= 0) continue;
-    if (lot.frozen && !lot.opened) res.freezeG += lot.g;
+    if (lot.fromFreezer && !lot.opened) res.frozenLeftG += lot.g; // і далі лежить у морозилці
+    else if (lot.frozen && !lot.opened) res.freezeG += lot.g;
     else if (expiresOf(lot) < 9) drop(lot, true); else res.leftG += lot.g;
   }
   res.buyG = res.packs * p.packG;
@@ -213,7 +225,7 @@ function usesOf(plan, ctx) {
 export function planProducts(plan, ctx) {
   const out = new Map();
   for (const [pid, uses] of usesOf(plan, ctx)) {
-    out.set(pid, simulateProduct(ctx.products.get(pid), uses, ctx.home.get(pid) || 0, ctx.homeExp.get(pid) ?? Infinity));
+    out.set(pid, simulateProduct(ctx.products.get(pid), uses, ctx.home.get(pid) || 0, ctx.homeExp.get(pid) ?? Infinity, ctx.frozen?.get(pid)?.g || 0));
   }
   return out;
 }
@@ -242,6 +254,12 @@ export function planScore(plan, ctx) {
     if (!p?.packG) continue;
     const home = ctx.home.get(pid) || 0;
     if (home > 0) s += W.stock * Math.min(1, Math.min(r.need, home) / home);
+    // Заморожене — у план першим: що довше лежить і що раніше в тижні, то більший бал.
+    const fz = ctx.frozen?.get(pid);
+    if (fz?.g > 0 && r.thawG > 0) {
+      const used = Math.min(1, r.thawG / fz.g);
+      s += W.thaw * (fz.days >= 21 ? 2 : 1) * used + W.thawEarly * used * Math.max(0, 7 - (r.thawDay ?? 7)) / 6;
+    }
     if (r.packs > 0 && r.need - home > 0 && usesCount(pid, plan, ctx) > 1) s += W.share;
     const waste = r.wasteG / p.packG;
     if (waste > WASTE_TOLERANCE) s -= W.waste * waste;
@@ -304,8 +322,9 @@ function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i += 1) 
  * home — Map<productId, грами вдома на день закупів>; bought — Map<productId, дата останньої покупки>
  * (з неї рахується термін домашнього запасу). cooklog — рядки журналу (at, recipeId).
  * noBuy — товари, яких не було в магазині; afterShop — закупи вже були (перебудова тижня).
+ * frozen — Map<productId, { grams, since }>: заморожені залишки (не входять у home), генератор бере їх першими.
  */
-export function makeContext({ weekStart, dishes = [], recipes = [], products = [], home = new Map(), bought = new Map(), cooklog = [], seed = 0, noBuy = new Set(), afterShop = false }) {
+export function makeContext({ weekStart, dishes = [], recipes = [], products = [], home = new Map(), bought = new Map(), cooklog = [], seed = 0, noBuy = new Set(), afterShop = false, frozen = new Map() }) {
   const productRows = new Map(products.map((r) => [str(r.id), r]));
   const prod = new Map(products.map((r) => [str(r.id), parseGenProduct(r)]));
   const meta = new Map(recipes.map((r) => [str(r.id), {
@@ -324,8 +343,11 @@ export function makeContext({ weekStart, dishes = [], recipes = [], products = [
     const p = prod.get(pid);
     if (p?.shelf && date) homeExp.set(pid, daysBetween(shopDate, date) + p.shelf);
   }
+  // Заморожене: Map productId → { g, days } — грами й скільки днів лежить на день закупів.
+  const frozenCtx = new Map();
+  for (const [pid, f] of frozen) if (f?.grams > 0) frozenCtx.set(pid, { g: f.grams, days: f.since ? daysBetween(f.since, shopDate) : 0 });
   return {
-    weekStart, slots: weekSlots(weekStart), products: prod, productRows, meta, home, homeExp, lastCooked, noBuy, afterShop,
+    weekStart, slots: weekSlots(weekStart), products: prod, productRows, meta, home, homeExp, lastCooked, noBuy, afterShop, frozen: frozenCtx,
     dishes: new Map(plannable.map((d) => [d.key, d])),
     needs: new Map(plannable.map((d) => [d.key, dishNeeds(d, productRows)])),
     jitter: (key) => (seed ? ((hashStr(`${seed}:${key}`) % 1000) / 1000) * W.jitter : 0),

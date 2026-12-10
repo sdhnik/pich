@@ -57,6 +57,8 @@ function activeEvents(own) {
 /** Списання приготованого (як COOK у Коморі): з цього дня страви Печі зменшують залишок. */
 export const COOK = { windowDays: 28, minDays: 14, deductFrom: '2026-12-11' };
 const PERISHABLE_DAYS = 10;
+const DEFROST_DAYS = 2;
+export const NEVER = '9999-12-31';
 const addDays = (iso, n) => new Date((toDays(iso) + n) * DAY).toISOString().slice(0, 10);
 
 /**
@@ -85,24 +87,33 @@ export function replay(product, events, today, cook = null, mode = null) {
   let cookPerDay = 0;
   if (mode === 'mixed' && cook?.items?.length) {
     const since = addDays(today, -COOK.windowDays);
-    const items = cook.items.filter((x) => x.date > since && x.date <= today);
+    const items = cook.items.filter((x) => !x.freeze && x.date > since && x.date <= today);
     const first = items.reduce((m, x) => (m && m < x.date ? m : x.date), null);
     if (first) cookPerDay = items.reduce((a, x) => a + x.amount, 0) / Math.max(COOK.minDays, daysBetween(first, today) + 1);
   }
   // Партії (лише зі списанням): [{ u, exp }] — від старих до нових; exp — останній придатний день.
   let lots = [];
   const sum = () => lots.reduce((a, l) => a + l.u, 0);
-  const setLots = (v, exp = Infinity) => { lots = v > 1e-9 ? [{ u: v, exp }] : []; };
-  const take = (v) => {
-    for (const l of lots) { const k = Math.min(l.u, v); l.u -= k; v -= k; if (v <= 1e-9) break; }
+  const setLots = (v, exp = NEVER) => { lots = v > 1e-9 ? [{ u: v, exp }] : []; };
+  // Береться спершу те, що зіпсується раніше; заморожене (exp = NEVER) — останнім.
+  // Взяте з морозилки (frozenToo, лише готування) розморожується: решта живе DEFROST_DAYS.
+  const take = (v, date = null, frozenToo = false) => {
+    lots.sort((a, b) => (a.frozen ? 1 : 0) - (b.frozen ? 1 : 0) || (a.exp === b.exp ? 0 : a.exp < b.exp ? -1 : 1));
+    for (const l of lots) {
+      if (v <= 1e-9) break;
+      if (l.frozen && !frozenToo) continue;
+      const k = Math.min(l.u, v); l.u -= k; v -= k;
+      if (l.frozen && date) { l.frozen = false; l.exp = addDays(date, DEFROST_DAYS - 1); delete l.since; }
+    }
     lots = lots.filter((l) => l.u > 1e-9);
   };
+  const freshSum = () => lots.reduce((a, l) => a + (l.frozen ? 0 : l.u), 0);
   const spoil = (to) => {
-    if (!shelf || !lots.length) return;
-    const gone = lots.filter((l) => l.exp < to);
+    if (!lots.length) return;
+    const gone = lots.filter((l) => !l.frozen && l.exp < to);
     if (!gone.length) return;
     const u = gone.reduce((a, l) => a + l.u, 0);
-    lots = lots.filter((l) => l.exp >= to);
+    lots = lots.filter((l) => l.frozen || l.exp >= to);
     S = sum();
     const date = addDays(gone[gone.length - 1].exp, 1);
     history.push({ id: `spoiled-${date}`, productId: product.id, date, type: 'spoiled', value: u, synthetic: true });
@@ -110,7 +121,7 @@ export function replay(product, events, today, cook = null, mode = null) {
   };
 
   const decayLegacy = (a, b) => { if (S !== null && b > a) S = Math.max(0, S - r * daysBetween(a, b)); };
-  const maxExp = () => (lots.length ? Math.max(...lots.map((l) => l.exp)) : Infinity);
+  const maxExp = () => { const f = lots.filter((l) => !l.frozen); return f.length ? f.map((l) => l.exp).sort().pop() : NEVER; };
   const decay = (to) => {
     if (S !== null && t !== null && to > t) {
       let at = t;
@@ -134,7 +145,7 @@ export function replay(product, events, today, cook = null, mode = null) {
     if (t === null || to > t) t = to;
   };
   // Зміни S, що вже враховують партії: після покупки, перевірки, «закінчилось».
-  const reset = (v, exp = Infinity) => { S = v; if (mode) { setLots(v, exp); zeroDate = v > 1e-9 ? null : zeroDate; } };
+  const reset = (v, exp = NEVER) => { S = v; if (mode) { setLots(v, exp); zeroDate = v > 1e-9 ? null : zeroDate; } };
   const clampObs = (obs) => Math.min(r * LEARN.clamp[1], Math.max(r * LEARN.clamp[0], obs));
   const learn = (obs, kind) => {
     const w = LEARN.weights[status][kind];
@@ -155,10 +166,21 @@ export function replay(product, events, today, cook = null, mode = null) {
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.k - b.k || a.i - b.i));
 
   for (const { e, c } of timeline) {
+    if (c && c.freeze) {
+      // Заморожено в Печі: зі свіжого залишку в морозилку, там не псується.
+      decay(c.date);
+      const u = S === null ? 0 : Math.min(c.amount, freshSum());
+      if (u <= 1e-9) continue;
+      take(u);
+      lots.push({ u, exp: NEVER, frozen: true, since: c.date });
+      S = sum();
+      history.push({ id: `frozen-${c.date}-${history.length}`, productId: product.id, date: c.date, type: 'frozen', value: u, synthetic: true });
+      continue;
+    }
     if (c) {
       decay(c.date);
       if (S === null) continue; // невідомий залишок готування не уточнює
-      if (S > 1e-9) { take(c.amount); S = sum(); if (S <= 1e-9) zeroDate = c.date; }
+      if (S > 1e-9) { take(c.amount, c.date, true); S = sum(); if (S <= 1e-9) zeroDate = c.date; }
       history.push({ id: `cooked-${c.date}-${c.recipeId ?? ''}-${history.length}`, productId: product.id, date: c.date, type: 'cooked', value: c.amount, recipeId: c.recipeId, synthetic: true });
       continue;
     }
@@ -170,7 +192,7 @@ export function replay(product, events, today, cook = null, mode = null) {
     } else if (e.type === 'bought') {
       decay(e.date);
       const b = parseBought(e.value, product);
-      const exp = shelf ? addDays(e.date, shelf) : Infinity;
+      const exp = shelf ? addDays(e.date, shelf) : NEVER;
       if (mode) { if (S === null) lots = []; lots.push({ u: b.packs * b.size, exp }); S = sum(); zeroDate = null; } else S = (S ?? 0) + b.packs * b.size;
       cycle = { S, date: e.date };
       anchor = { S, date: e.date };
@@ -215,7 +237,7 @@ export function replay(product, events, today, cook = null, mode = null) {
     const since = cook.start > addDays(today, -COOK.windowDays) ? cook.start : addDays(today, -COOK.windowDays);
     const days = daysBetween(since, today);
     if (days >= COOK.minDays) {
-      const total = cook.items.filter((x) => x.date >= since && x.date <= today).reduce((a, x) => a + x.amount, 0);
+      const total = cook.items.filter((x) => !x.freeze && x.date >= since && x.date <= today).reduce((a, x) => a + x.amount, 0);
       cookRate = total / days;
       if (cookRate > r) learn(cookRate, 'check');
     }
@@ -226,7 +248,7 @@ export function replay(product, events, today, cook = null, mode = null) {
   if (mode) { if (S === 0 || (S !== null && S <= 1e-9)) { S = 0; zeroAt = zeroDate; } }
   else if (S === 0 && anchor && anchor.S > 0) zeroAt = addDays(anchor.date, Math.ceil(anchor.S / r));
 
-  return { rate: r, stock: S, status, cycles, misses, lastType, lastCheck, zeroAt, history, cookRate, lots: mode ? lots.map((l) => ({ ...l })) : null };
+  return { rate: r, stock: S, status, cycles, misses, lastType, lastCheck, zeroAt, history, cookRate, lots: mode ? lots.map((l) => ({ ...l })) : null, frozen: mode ? lots.filter((l) => l.frozen).map((l) => ({ u: l.u, since: l.since })) : [] };
 }
 
 // ——— Списання приготованого (як cooklog.js у Коморі) ———
@@ -245,7 +267,7 @@ export function deductMode(p, inRecipes) {
  * Рядки cooklog (+ заплановані страви, що ще не приготовані) → Map productId → { start, items: [{ date, amount, recipeId }] }
  * в одиницях Комори. planned — [{ date, recipeId, uses: Map productId → грами }].
  */
-export function cookByProduct(products = [], cooklog = [], planned = []) {
+export function cookByProduct(products = [], cooklog = [], planned = [], freezer = []) {
   const unit = new Map(products.map((p) => [p.id, perGram(p)]));
   const out = new Map();
   let start = null;
@@ -265,6 +287,16 @@ export function cookByProduct(products = [], cooklog = [], planned = []) {
     }
   }
   for (const pl of planned) for (const [pid, g] of pl.uses) add(pl.date, pl.recipeId, pid, g);
+  // Заморожене (вкладка freezer): у replay зі свіжого залишку переходить у морозилку.
+  for (const f of freezer) {
+    if (!f || !f.productId || String(f.status || 'frozen') !== 'frozen') continue;
+    const k = unit.get(String(f.productId)); const g = Number(String(f.grams ?? '').replace(',', '.'));
+    const date = String(f.date || '').slice(0, 10);
+    if (!k || !(g > 0) || !date) continue;
+    if (!out.has(String(f.productId))) out.set(String(f.productId), []);
+    out.get(String(f.productId)).push({ date, amount: g * k, freeze: true });
+    if (!start) start = date;
+  }
   const res = new Map();
   for (const [pid, items] of out) res.set(pid, { start, items });
   return res;
@@ -299,14 +331,14 @@ const byProductEvents = (events) => {
 export function stockState(productRows = [], events = [], date = todayISO(), opts = {}) {
   const products = productRows.map(parseProduct);
   const byProduct = byProductEvents(events);
-  const cook = opts.cooklog || opts.planned ? cookByProduct(products, opts.cooklog || [], opts.planned || []) : new Map();
+  const cook = opts.cooklog || opts.planned || opts.freezer ? cookByProduct(products, opts.cooklog || [], opts.planned || [], opts.freezer || []) : new Map();
   const inRecipes = opts.inRecipes || null;
   const out = new Map();
   for (const p of products) {
     if (p.archived || !byProduct.has(p.id)) continue;
     const mode = deductMode(p, inRecipes);
-    const { rate, stock } = replay(p, byProduct.get(p.id), date, cook.get(p.id) || null, mode);
-    out.set(p.id, { stock, rate, mode });
+    const { rate, stock, frozen, lots } = replay(p, byProduct.get(p.id), date, cook.get(p.id) || null, mode);
+    out.set(p.id, { stock, rate, mode, frozen: (frozen || []).reduce((a, l) => a + l.u, 0), frozenSince: (frozen || []).map((l) => l.since).sort()[0] || null, lots, perGram: perGram(p) });
   }
   return out;
 }
@@ -320,6 +352,13 @@ export function outOfStock(productRows = [], events = [], today = todayISO(), op
   for (const [id, { rate, stock }] of stockState(productRows, events, today, opts)) {
     if (stock !== null && rate > 0 && stock / rate <= 0.5) out.add(id);
   }
+  return out;
+}
+
+/** Заморожене кожного товару (одиниці Комори) на дату: Map productId → { units, since }. Для генератора меню. */
+export function frozenUnits(productRows = [], events = [], date = todayISO(), opts = {}) {
+  const out = new Map();
+  for (const [id, x] of stockState(productRows, events, date, opts)) if (x.frozen > 1e-9) out.set(id, { units: x.frozen, since: x.frozenSince });
   return out;
 }
 

@@ -255,3 +255,16 @@ describe('запаси з Комори', () => {
     expect(g).toBeLessThan(1000);
   });
 });
+
+describe('заморожені залишки', () => {
+  it('беруться раніше за покупку й не штрафуються як нове заморожування', async () => {
+    const { simulateProduct, parseGenProduct } = await import('../src/core/generator.js');
+    const mince = parseGenProduct({ id: 'mince', name: 'Фарш', unit: 'g', packSize: 500, shelfLifeDays: 2, freezable: 'true', storage: 'fridge' });
+    const r = simulateProduct(mince, [{ day: 2, grams: 300 }], 0, Infinity, 300);
+    expect(r).toMatchObject({ packs: 0, thawG: 300, thawDay: 2, freezeG: 0, wasteG: 0 });
+    const left = simulateProduct(mince, [], 0, Infinity, 300);
+    expect(left).toMatchObject({ frozenLeftG: 300, freezeG: 0 }); // лишається в морозилці, без штрафу
+    const part = simulateProduct(mince, [{ day: 1, grams: 200 }], 0, Infinity, 300);
+    expect(part.wasteG).toBeCloseTo(100); // розморожене цілим шматком — решта не доживе
+  });
+});

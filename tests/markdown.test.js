@@ -61,7 +61,8 @@ describe('Markdown-імпорт', () => {
     const { createHospoda, setToken } = await import('hospoda-core');
     const { fakeGoogle } = await import('./fakeGoogle.js');
     const g = fakeGoogle();
-    const h = createHospoda({ app: 'recipes', fetchFn: g.fetch });
+    const { PICH_TABS } = await import('../src/hospoda.js');
+    const h = createHospoda({ app: 'recipes', fetchFn: g.fetch, tabs: PICH_TABS });
     await h.init();
     await h.signOut();
     await setToken('t1');

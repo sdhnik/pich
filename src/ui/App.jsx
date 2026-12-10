@@ -5,7 +5,8 @@ import { hospoda, AuthNeeded } from '../hospoda.js';
 import { legacyConnection, migrate } from '../migrate.js';
 import { buildLibrary } from '../core/recipes.js';
 import { planLinks, applyLinks } from '../core/link.js';
-import { outOfStock, todayISO, stockUnits, inRecipesOf } from '../core/stock.js';
+import { outOfStock, todayISO, stockState, inRecipesOf } from '../core/stock.js';
+import { freezeToday, thawTomorrow, freezerRow } from '../core/freezer.js';
 import { mergeSets } from '../core/sets.js';
 import { applyDays, foldSets, setDishDays } from '../core/today.js';
 import { seedRows } from '../core/seed.js';
@@ -41,6 +42,22 @@ function mergePlan(rows, written) {
   return [...byId.values()];
 }
 
+/** Рядки таблиці + ще не відправлені, за id (новіше перемагає). */
+const mergeById = (a = [], b = []) => { const m = new Map(); for (const r of [...a, ...b]) m.set(String(r.id), { ...(m.get(String(r.id)) || {}), ...r }); return [...m.values()]; };
+
+/** Стан запасів → { home: грами свіжого, frozen: Map productId → { grams, since } } для генератора. */
+function homeAndFrozen(products, state) {
+  const fresh = new Map(); const frozenU = new Map();
+  for (const [id, x] of state) {
+    if (x.stock !== null && x.stock - x.frozen > 1e-9) fresh.set(id, x.stock - x.frozen);
+    if (x.frozen > 1e-9) frozenU.set(id, x);
+  }
+  const frozen = new Map();
+  const g = homeGrams(products, new Map([...frozenU].map(([id, x]) => [id, x.frozen])));
+  for (const [id, grams] of g) frozen.set(id, { grams, since: frozenU.get(id).frozenSince });
+  return { home: homeGrams(products, fresh), frozen };
+}
+
 export function App() {
   const [ready, setReady] = useState(false);
   const [rows, setRows] = useState(null); // рядки таблиці (або приклади)
@@ -62,6 +79,7 @@ export function App() {
   const [draft, setDraftState] = useState(null); // чернетка генератора: { weekStart, plan, locked, seed }
   const [shownWeek, setShownWeek] = useState(null);
   const [genBusy, setGenBusy] = useState(false);
+  const [asked, setAsked] = useState([]); // нагадування морозилки, на які вже відповіли (meta 'freezeAsked')
   const [notice, setNoticeState] = useState(null); // { text, weekStart }: перебудова чи автоплан — показати на головному
   const synced = useRef(false); // у цьому запуску таблицю вже прочитано: автоматика працює лише зі свіжими даними
   const sessionRef = useRef(null);
@@ -123,9 +141,13 @@ export function App() {
         const planRows = sent.filter((o) => o.kind === 'plan').map((o) => o.data);
         const buyRows = sent.filter((o) => o.kind === 'buy').map((o) => o.data);
         const settingRows = sent.filter((o) => o.kind === 'setting').map((o) => o.data);
-        if (rowsRef.current && (links.length || sets.length || days.length || planRows.length || buyRows.length || settingRows.length)) {
+        // журнал готування (грами для списання) і морозилка — теж, щоб залишки не стрибали до наступного читання
+        const cookRowsSent = sent.filter((o) => o.kind === 'cooklog').map((o) => ({ id: o.data.id, at: o.data.at, recipeId: o.data.recipeId, used: o.data.used }));
+        const freezerSent = sent.filter((o) => o.kind === 'freezer').map((o) => o.data);
+        if (rowsRef.current && (links.length || sets.length || days.length || planRows.length || buyRows.length || settingRows.length || cookRowsSent.length || freezerSent.length)) {
           const r = rowsRef.current;
-          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days), mealPlan: mergePlan(r.mealPlan || [], planRows), buyRequests: mergePlan(r.buyRequests || [], buyRows), settings: mergePlan(r.settings || [], settingRows) };
+          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days), mealPlan: mergePlan(r.mealPlan || [], planRows), buyRequests: mergePlan(r.buyRequests || [], buyRows), settings: mergePlan(r.settings || [], settingRows),
+            cooklog: mergeById(r.cooklog || [], cookRowsSent), freezer: mergeById(r.freezer || [], freezerSent) };
           rowsRef.current = next;
           setRows(next);
           await setMeta('rows', next);
@@ -239,7 +261,8 @@ export function App() {
     const seen = new Set((rows.cooklog || []).map((r) => String(r.id || '')));
     return [...(rows.cooklog || []), ...pending('cooklog').filter((r) => !seen.has(String(r.id)))];
   }, [rows, outbox]);
-  const stockOpts = useMemo(() => (view ? { cooklog: cookRows, inRecipes: inRecipesOf(view.recipes || [], view.ingredients || []) } : {}), [view, cookRows]);
+  const freezerRows = useMemo(() => (rows ? mergeById(rows.freezer || [], pending('freezer')) : []), [rows, outbox]);
+  const stockOpts = useMemo(() => (view ? { cooklog: cookRows, freezer: freezerRows, inRecipes: inRecipesOf(view.recipes || [], view.ingredients || []) } : {}), [view, cookRows, freezerRows]);
   const maybeOut = useMemo(() => (rows && !rows.demo ? outOfStock(rows.products, rows.events, today, stockOpts) : new Set()), [rows, today, stockOpts]);
   const linksAsk = useMemo(() => (view && !rows.demo && (rows.products || []).length ? planLinks(view.ingredients, rows.products).ask : []), [view]);
 
@@ -275,13 +298,31 @@ export function App() {
   ];
   // Показуємо: вибраний, інакше тиждень з чернеткою, інакше наступний, якщо на нього вже є план, інакше цей.
   const shown = shownWeek || draft?.weekStart || (weekFromIndex(planIdx, weeks[1].weekStart, cards) ? weeks[1].weekStart : thisWeek);
+  /* ---------- Морозилка: заморозити залишок і дістати на завтра ---------- */
+
+  useEffect(() => { getMeta('freezeAsked').then((x) => setAsked(x || [])); }, []);
+  const fridge = useMemo(() => {
+    if (!rows || rows.demo || !view) return { freeze: [], thaw: [] };
+    const products = rows.products || [];
+    const st = stockState(products, rows.events || [], today, stockOpts);
+    const planned = plannedUses(planIdx, cards, productsById, today, addDays(today, 2), cookRows);
+    const fresh = (x) => !asked.includes(x.key);
+    return { freeze: freezeToday(st, products, planned, today).filter(fresh), thaw: thawTomorrow(st, products, planned, today).filter(fresh) };
+  }, [rows, view, today, stockOpts, planIdx, cards, productsById, cookRows, asked]);
+  const answerFridge = async (item, froze = false) => {
+    const next = [...asked.slice(-50), item.key];
+    setAsked(next);
+    await setMeta('freezeAsked', next);
+    if (froze) { await enqueue([{ kind: 'freezer', data: freezerRow(item, today) }]); flush(); }
+  };
+
   const ctxFor = (weekStart, seed = 0) => {
     const products = rows.demo ? [] : rows.products || [];
     const shop = weekStart > today ? addDays(weekStart, -1) : today; // запаси на день закупів (або на сьогодні)
     return makeContext({
       weekStart, dishes: cards, recipes: view.recipes || [], products,
-      // Запас на день закупів — уже без страв плану, які ще приготуємо до нього.
-      home: homeGrams(products, stockUnits(products, rows.events || [], shop, { ...stockOpts, planned: plannedUses(planIdx, cards, productsById, today, shop, cookRows) })),
+      // Запас на день закупів — уже без страв плану, які ще приготуємо до нього; заморожене окремо.
+      ...homeAndFrozen(products, stockState(products, rows.events || [], shop, { ...stockOpts, planned: plannedUses(planIdx, cards, productsById, today, shop, cookRows) })),
       bought: lastBought(rows.events || []), cooklog: rows.cooklog || [], seed,
     });
   };
@@ -642,6 +683,8 @@ export function App() {
         onWeek={(w) => { if (typeof w === 'string') setShownWeek(w); setScreen('week'); }}
         notice={notice}
         onNoticeClose={() => setNotice(null)}
+        fridge={fridge}
+        onFridge={answerFridge}
       />
     );
   }
