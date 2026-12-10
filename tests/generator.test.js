@@ -214,7 +214,8 @@ describe('запити на покупку під план', () => {
     const plan = { '2026-12-14/lunchbox': 'feta1/', '2026-12-15/lunchbox': 'feta2/' };
     const rows = requestsOf('2026-12-14', plan, ctx, { now: 'T2', old: [{ id: '2026-12-14/feta', productId: 'feta', qty: '200', forWeek: '2026-12-14', status: 'open', createdAt: 'T1' }] });
     const by = Object.fromEntries(rows.map((r) => [r.productId, r]));
-    expect(by.rice).toMatchObject({ qty: '0', reason: 'stock', status: 'open' });
+    expect(by.rice).toMatchObject({ qty: '0', reason: 'stock', status: 'open' }); // новий рядок
+    expect(by.feta).not.toHaveProperty('status'); // наявний — статус Комори
     expect(by.feta).toMatchObject({ qty: '200', createdAt: 'T1', updatedAt: 'T2' });
   });
   it('минулі слоти не рахуються', () => {
@@ -249,7 +250,9 @@ describe('перебудова після закупів', () => {
     const ctx = ctxOf();
     const old = [{ id: '2026-12-14/feta', productId: 'feta', qty: '200', forWeek: '2026-12-14', status: 'missing' }, { id: '2026-12-14/salmon', productId: 'salmon', qty: '1', forWeek: '2026-12-14', status: 'missing' }];
     const rows = requestsOf('2026-12-14', { '2026-12-14/lunchbox': 'feta1/' }, ctx, { old, now: 'T' });
-    expect(rows.find((r) => r.productId === 'feta').status).toBe('missing');
+    // статус не пишемо: у таблиці лишається Коморин «missing» (і «Повернути», якщо його натиснули тим часом)
+    expect(rows.find((r) => r.productId === 'feta')).not.toHaveProperty('status');
+    expect({ ...old[0], ...rows.find((r) => r.productId === 'feta') }.status).toBe('missing');
     expect(rows.find((r) => r.productId === 'salmon')).toBeUndefined(); // не в плані, але й не dropped
   });
 });

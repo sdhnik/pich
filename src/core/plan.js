@@ -123,8 +123,6 @@ export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = ne
   const future = Object.fromEntries(Object.entries(plan).filter(([id]) => !skip.includes(id)));
   const out = [];
   const seen = new Set();
-  // «Не було в магазині» (Комора) лишається: Список не має пропонувати це знову.
-  const missing = new Set(old.filter((r) => str(r.forWeek) === weekStart && str(r.status) === 'missing').map((r) => str(r.productId)));
   for (const [pid, r] of planProducts(future, ctx)) {
     const p = ctx.products.get(pid);
     // Не порахували (немає ваги штуки чи грамів) — рядка немає: Комора купує такий товар за звичним споживанням.
@@ -138,7 +136,11 @@ export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = ne
     // Той самий запит без змін зберігає дату створення: покупка до неї вже не рахується виконанням (ревю, п. 6).
     const same = prev && str(prev.status) !== 'dropped' && Math.abs(Number(str(prev.qty).replace(',', '.')) - qty) < 1e-9 && str(prev.createdAt);
     const createdAt = same ? str(prev.createdAt) : now;
-    out.push({ id: `${weekStart}/${pid}`, productId: pid, qty: String(qty), need: String(need), reason: qty > 0 ? 'plan' : 'stock', forWeek: weekStart, status: missing.has(pid) ? 'missing' : 'open', createdAt, updatedAt: now });
+    // Статус наявного запиту — Комори («Не було в магазині» / «Повернути»): Піч його не пише, тож позначка,
+    // зроблена в Коморі, поки Піч перераховувала закупи, не губиться. Новий рядок і повернений зі dropped — open.
+    const row = { id: `${weekStart}/${pid}`, productId: pid, qty: String(qty), need: String(need), reason: qty > 0 ? 'plan' : 'stock', forWeek: weekStart, createdAt, updatedAt: now };
+    if (!prev || str(prev.status) === 'dropped') row.status = 'open';
+    out.push(row);
   }
   for (const r of old) {
     if (str(r.forWeek) !== weekStart || ['dropped', 'missing'].includes(str(r.status)) || seen.has(str(r.productId))) continue;
