@@ -1,0 +1,51 @@
+name: Меню на тиждень
+
+# Щосуботи о 9:00 за Кіпром складає меню наступного тижня тим самим генератором, що й Піч на планшеті,
+# і пише план (mealPlan) і закупи (buyRequests) у таблицю «Господа». Працює, лише коли в Печі увімкнено
+# «Складати меню автоматично», і не чіпає тиждень, на який план уже є. Ключ службового акаунта —
+# секрет GOOGLE_SERVICE_ACCOUNT_KEY (весь JSON). Скрипт: scripts/auto-menu.js.
+#
+# Кіпр узимку UTC+2, улітку UTC+3, тож запуск стоїть на 6:00 і 7:00 UTC: працює той, що вже після 9:00
+# за Кіпром, а другий бачить готовий план і нічого не робить.
+
+on:
+  schedule:
+    - cron: '0 6 * * 6'
+    - cron: '0 7 * * 6'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Що зробити'
+        type: choice
+        default: 'Лише показати меню (нічого не пише)'
+        options:
+          - 'Лише показати меню (нічого не пише)'
+          - 'Скласти й записати'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-menu
+  cancel-in-progress: false
+
+jobs:
+  menu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TZ: Asia/Nicosia
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Скласти меню
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+          SCHEDULED: ${{ github.event_name == 'schedule' && '1' || '' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'Скласти й записати' && '1' || '' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+        run: node scripts/auto-menu.js

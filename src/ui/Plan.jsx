@@ -172,7 +172,7 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
         )}
 
         <button class="plan-auto" role="switch" aria-checked={!!autoMode} onClick={() => onAutoMode(!autoMode)}>
-          <span><b>Складати меню автоматично</b><small>У суботу Піч сама складе й підтвердить наступний тиждень, а Комора отримає закупи. Змінити план можна будь-коли.</small></span>
+          <span><b>Складати меню автоматично</b><small>Щосуботи о 9:00 меню наступного тижня складеться й підтвердиться само, навіть коли планшет вимкнений, а Комора отримає закупи. Змінити план можна будь-коли.</small></span>
           <i class={`switch ${autoMode ? 'on' : ''}`} aria-hidden="true" />
         </button>
 

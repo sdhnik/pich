@@ -16,7 +16,7 @@ import { keepAwake } from '../wakelock.js';
 import { Library } from './Library.jsx';
 import { Week } from './Week.jsx';
 import { Plan } from './Plan.jsx';
-import { makeContext, generateWeek, alternatives as altOf, planSummary, homeGrams, slotsToRebuild, rebuildWeek, homeSwaps, dishNeeds } from '../core/generator.js';
+import { makeContext, generateWeek, alternatives as altOf, planSummary, slotsToRebuild, rebuildWeek, homeSwaps, dishNeeds } from '../core/generator.js';
 import { availableAt, shortOf, fromHome } from '../core/fromHome.js';
 import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses } from '../core/plan.js';
 import { dietOf, dayBudget, weekPortions, scaleDish } from '../core/portions.js';
@@ -31,6 +31,7 @@ import { CaloriesModal } from './CaloriesModal.jsx';
 import { dishNutrition } from '../core/nutrition.js';
 import { importDishes } from '../core/markdown.js';
 import { AlarmBanner } from './components.jsx';
+import { homeAndFrozen } from '../core/autoWeek.js';
 
 const AUTH = 'Вхід у Google минув';
 
@@ -45,19 +46,6 @@ function mergePlan(rows, written) {
 
 /** Рядки таблиці + ще не відправлені, за id (новіше перемагає). */
 const mergeById = (a = [], b = []) => { const m = new Map(); for (const r of [...a, ...b]) m.set(String(r.id), { ...(m.get(String(r.id)) || {}), ...r }); return [...m.values()]; };
-
-/** Стан запасів → { home: грами свіжого, frozen: Map productId → { grams, since } } для генератора. */
-function homeAndFrozen(products, state) {
-  const fresh = new Map(); const frozenU = new Map();
-  for (const [id, x] of state) {
-    if (x.stock !== null && x.stock - x.frozen > 1e-9) fresh.set(id, x.stock - x.frozen);
-    if (x.frozen > 1e-9) frozenU.set(id, x);
-  }
-  const frozen = new Map();
-  const g = homeGrams(products, new Map([...frozenU].map(([id, x]) => [id, x.frozen])));
-  for (const [id, grams] of g) frozen.set(id, { grams, since: frozenU.get(id).frozenSince });
-  return { home: homeGrams(products, fresh), frozen };
-}
 
 export function App() {
   const [ready, setReady] = useState(false);
