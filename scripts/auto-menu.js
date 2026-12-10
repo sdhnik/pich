@@ -88,6 +88,8 @@ async function main() {
   const h = { status: async () => ({ sheetId, signedIn: true }), read: async (names) => Object.fromEntries(Object.entries(await api.read(sheetId, names)).map(([k, v]) => [k, v.rows])) };
   const rows = await pullRecipes(h);
   console.log(`Таблиця прочитана: ${rows.recipes.length} страв, ${rows.products.length} товарів.`);
+  const mode = String((rows.settings || []).find((x) => String(x.id) === 'generatorMode')?.value || 'manual');
+  console.log(`«Складати меню автоматично» в Печі: ${mode === 'auto' ? 'увімкнено' : 'вимкнено — у суботу меню не складатиметься'}.`);
 
   const r = autoWeek(rows, today, { force: on(env.FORCE) || on(env.DRY_RUN), now: now.toISOString() });
   if (r.skip) { console.log(`Тиждень ${weekLabel(r.week)}: нічого не роблю — ${r.skip}.`); return; }
