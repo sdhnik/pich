@@ -4,7 +4,6 @@
 import { NEVER } from './stock.js';
 
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
-const bool = (v) => ['true', '1', 'так'].includes(str(v).toLowerCase());
 const DAY = 86400000;
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
@@ -46,12 +45,12 @@ export function shortOf(needs, avail) {
 
 /**
  * Страви з того, що є (10 грудня: лише ті, для яких удома є все): { ready: [{ card, soon }], oneShort: [] }.
- * Страва не йде, якщо хоч одного продукту бракує, або його залишок невідомий чи нульовий
- * (крім «завжди є вдома» — pantry: сіль, спеції). Вище — ті, що доїдають швидкопсувне й заморожене.
+ * Страва не йде, якщо хоч одного продукту бракує, або його залишок невідомий чи нульовий. «Запас» (pantry:
+ * банка, пляшка, спеції) — не «завжди є вдома»: він теж має бути куплений у Коморі. Вище — ті, що доїдають
+ * швидкопсувне й заморожене.
  * needsOf(card) → Map productId → грами.
  */
 export function fromHome(cards, avail, productRows, needsOf) {
-  const byId = new Map(productRows.map((p) => [str(p.id), p]));
   const ready = [];
   for (const card of cards) {
     if ((card.stages || ['']).length > 1) continue;
@@ -61,7 +60,7 @@ export function fromHome(cards, avail, productRows, needsOf) {
     for (const [pid, g] of needs) {
       const a = avail.get(pid);
       const home = a && a.g > 0 && !lacks(g, a);
-      if (!home && !bool(byId.get(pid)?.pantry)) { ok = false; break; }
+      if (!home) { ok = false; break; }
       if (a?.soon) soon += 1;
     }
     if (ok) ready.push({ card, soon });

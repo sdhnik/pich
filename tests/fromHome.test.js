@@ -28,11 +28,12 @@ describe('з того, що є', () => {
     const cards = [
       { key: 'a/', name: 'Табуле', stages: [], n: new Map([['bulgur', 80], ['salt', 2]]) },
       { key: 'b/', name: 'Салат з фетою', stages: [], n: new Map([['feta', 120], ['bulgur', 50]]) },
+      { key: 'd/', name: 'Булгур', stages: [], n: new Map([['bulgur', 80]]) },
       { key: 'c/', name: 'Невідоме', stages: [], n: new Map([['bulgur', 50], ['tahini', 30]]) },
     ];
     const r = fromHome(cards, availableAt(st, '2026-12-16'), products.concat([{ id: 'tahini', name: 'Тахіні' }]), (c) => c.n);
-    // фети бракує, тахіні невідоме — не йдуть; сіль (pantry) без залишку не заважає
-    expect(r.ready.map((x) => x.card.name)).toEqual(['Табуле']);
+    // фети бракує, тахіні невідоме, сіль (запас) не куплена — жодна не йде
+    expect(r.ready.map((x) => x.card.name)).toEqual(['Булгур']);
     expect(r.oneShort).toEqual([]);
   });
 });

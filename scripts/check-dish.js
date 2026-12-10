@@ -29,7 +29,18 @@ const st = stockState(products, rows.events || [], today, { cooklog: rows.cooklo
 const avail = availableAt(st, today);
 const ready = new Set(fromHome(cards, avail, products, (c) => dishNeeds(c, byId)).ready.map((x) => x.card.key));
 const want = String(env.DISH || '').toLowerCase();
-for (const c of cards.filter((x) => x.name.toLowerCase().includes(want))) {
+if (want === '*') {
+  // Підсумок: скільки страв зараз у «З того, що є» і які товари найчастіше не пускають решту.
+  console.log(`У «З того, що є»: ${ready.size} страв: ${cards.filter((c) => ready.has(c.key)).map((c) => c.name).join('; ')}`);
+  const block = new Map();
+  for (const c of cards) {
+    if (ready.has(c.key) || (c.stages || ['']).length > 1) continue;
+    for (const [pid] of dishNeeds(c, byId)) { const a = avail.get(pid); if (!(a && a.g > 0)) block.set(pid, (block.get(pid) || 0) + 1); }
+  }
+  console.log('Чого немає вдома (товар: у скількох стравах):');
+  for (const [pid, n] of [...block].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`  ${byId.get(pid)?.name || pid}: ${n}`);
+}
+for (const c of want === '*' ? [] : cards.filter((x) => x.name.toLowerCase().includes(want))) {
   console.log(`\n${c.name}${c.stage ? ` (${c.stage})` : ''}: ${ready.has(c.key) ? 'Є в «З того, що є»' : 'немає в «З того, що є»'}`);
   for (const ing of c.ingredients || []) {
     const p = byId.get(String(ing.productId || ''));
