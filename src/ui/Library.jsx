@@ -61,6 +61,44 @@ function TodayCard({ c, idx, maybeOut, extra, onPick }) {
   );
 }
 
+/** «З того, що є»: страви, для яких усе вдома (першими — що доїдають швидкопсувне й заморожене), і ті, яким бракує одного. */
+function HomeDialog({ data, sel, onPick, onClose }) {
+  const card = (x, note) => {
+    const c = x.card; const idx = sel.indexOf(c.key);
+    return (
+      <button key={c.key} class={`rcard ${idx >= 0 ? 'on' : ''}`} aria-pressed={idx >= 0} onClick={() => onPick(c.key)}>
+        {idx >= 0 && <span class="rcard-num">{idx + 1}</span>}
+        <Dish dish={c} size={72} img={54} class="soft" />
+        <span class="rcard-name">{c.name}</span>
+        {note && <span class="rcard-note">{note}</span>}
+      </button>
+    );
+  };
+  return (
+    <div class="scrim">
+      <div class="dialog other" role="dialog" aria-modal="true" aria-labelledby="home-h">
+        <div class="dialog-top">
+          <h2 id="home-h">З того, що є</h2>
+          <button class="btn accent" onClick={onClose}>Готово</button>
+        </div>
+        <div class="other-scroll">
+          <section class="lib-section">
+            <h3>Усе є вдома</h3>
+            {data.ready.length === 0 && <p class="muted">Немає страви, для якої вдома є все.</p>}
+            <div class="lib-grid">{data.ready.map((x) => card(x, x.check.length ? `перевір: ${x.check.join(', ')}` : x.soon ? 'доїдає те, що скоро зіпсується' : ''))}</div>
+          </section>
+          {data.oneShort.length > 0 && (
+            <section class="lib-section">
+              <h3>Бракує одного</h3>
+              <div class="lib-grid">{data.oneShort.map((x) => card(x, `бракує: ${x.short[0]}`))}</div>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Усі страви, щоб узяти іншу замість запланованої. Вибір той самий, що й на головному екрані. */
 function OtherDialog({ cards, sel, onPick, onClose }) {
   const sections = librarySections(cards, new Date());
@@ -98,10 +136,11 @@ function OtherDialog({ cards, sel, onPick, onClose }) {
 
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-export function Library({ notice, onNoticeClose, fridge, onFridge, unsent, cards, todayPlan, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
+export function Library({ notice, onNoticeClose, fridge, onFridge, onUndoSwap, fromHomeNow, unsent, cards, todayPlan, maybeOut, linksAsk, nutrition = new Map(), onKcal, demo, connected, sync, onSignIn, onMigrate, session, now, onCook, onContinue, onDiscard, onSync, onLinks, onDemo, onWeek }) {
   const [sel, setSel] = useState([]);
   const [confirm, setConfirm] = useState(null); // 'replace' | 'discard'
   const [other, setOther] = useState(false);
+  const [home, setHome] = useState(null); // «З того, що є»: { ready, oneShort }
   const today = new Date();
   const planned = todayPlan || todayCards(cards, today); // план генератора, інакше звичні дні
   const byKey = new Map(cards.map((c) => [c.key, c]));
@@ -162,6 +201,7 @@ export function Library({ notice, onNoticeClose, fridge, onFridge, unsent, cards
         {notice && !demo && (
           <div class="note-card">
             <span>{notice.text}</span>
+            {notice.undo && <button class="btn soft small" onClick={() => onUndoSwap(notice.undo)}>Повернути</button>}
             <button class="btn soft small" onClick={() => { onNoticeClose(); onWeek(notice.weekStart); }}>Тиждень</button>
             <button class="btn soft small" onClick={onNoticeClose}>Добре</button>
           </div>
@@ -252,6 +292,7 @@ export function Library({ notice, onNoticeClose, fridge, onFridge, unsent, cards
             )}
             <div class="today-more">
               <button class="btn idle mid" onClick={() => setOther(true)}><Ico name="swap" size={22} color="#3C423E" width={2} /> Інша страва</button>
+              {fromHomeNow && <button class="btn idle mid" onClick={() => setHome(fromHomeNow())}><Ico name="home" size={22} color="#3C423E" width={2} /> З того, що є</button>}
             </div>
           </section>
         )}
@@ -274,6 +315,7 @@ export function Library({ notice, onNoticeClose, fridge, onFridge, unsent, cards
       )}
 
       {other && <OtherDialog cards={cards} sel={sel} onPick={pick} onClose={() => setOther(false)} />}
+      {home && <HomeDialog data={home} sel={sel} onPick={pick} onClose={() => setHome(null)} />}
 
       {confirm === 'replace' && (
         <Dialog title="Почати нове готування?" labelId="replace-h">

@@ -16,7 +16,8 @@ import { keepAwake } from '../wakelock.js';
 import { Library } from './Library.jsx';
 import { Week } from './Week.jsx';
 import { Plan } from './Plan.jsx';
-import { makeContext, generateWeek, alternatives as altOf, planSummary, homeGrams, slotsToRebuild, rebuildWeek } from '../core/generator.js';
+import { makeContext, generateWeek, alternatives as altOf, planSummary, homeGrams, slotsToRebuild, rebuildWeek, homeSwaps, dishNeeds } from '../core/generator.js';
+import { availableAt, shortOf, fromHome } from '../core/fromHome.js';
 import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, daysWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses } from '../core/plan.js';
 import { dietOf, dayBudget, weekPortions, scaleDish } from '../core/portions.js';
 import { Products } from './Products.jsx';
@@ -378,6 +379,77 @@ export function App() {
     })();
   }, [view, planIdx, cards, account.sheetId, sync.lastSync, today]);
 
+  // Автозаміна (10 грудня): страві сьогодні чи завтра точно бракує продукту (залишок зі списанням) —
+  // ставимо страву того ж слоту, для якої все є вдома, без докупівель. Той самий випадок — раз (meta 'swapped').
+  const swapping = useRef(false);
+  useEffect(() => {
+    if (!view || rows.demo || !account.sheetId || !synced.current || swapping.current || sessionRef.current) return;
+    (async () => {
+      swapping.current = true;
+      try {
+        const done = (await getMeta('swapped')) || [];
+        const products = rows.products || [];
+        const st = stockState(products, rows.events || [], today, stockOpts);
+        const planned = plannedUses(planIdx, cards, productsById, today, addDays(today, 1), cookRows);
+        // Ще не куплене під план (запит open, покупки після нього немає) — чекаємо закупів, а не міняємо страву.
+        const lastBuy = new Map();
+        for (const e of rows.events || []) if (e.type === 'bought' && !(lastBuy.get(e.productId) >= e.date)) lastBuy.set(e.productId, e.date);
+        const toBuy = new Set(mergePlan(rows.buyRequests || [], pending('buy'))
+          .filter((r) => String(r.status || 'open') === 'open' && Number(String(r.qty).replace(',', '.')) > 0 && !(lastBuy.get(String(r.productId)) >= String(r.createdAt || '').slice(0, 10)))
+          .map((r) => `${r.forWeek}/${r.productId}`));
+        const minus = new Map();
+        const take = (uses) => { for (const [pid, g] of uses) minus.set(pid, (minus.get(pid) || 0) + g); };
+        for (const u of planned) {
+          const avail = availableAt(st, u.date, minus);
+          const short = shortOf(u.uses, avail).filter((pid) => !toBuy.has(`${mondayOf(u.date)}/${pid}`));
+          const key = `${u.id}|${u.recipeId}|${short.sort().join(',')}`;
+          if (!short.length || done.includes(key)) { take(u.uses); continue; }
+          await setMeta('swapped', [...done.slice(-40), key]);
+          const week = mondayOf(u.date);
+          const plan = weekFromIndex(planIdx, week, cards);
+          if (!plan) { take(u.uses); continue; }
+          const ctx = ctxFor(week);
+          const needsOf = (k) => { const c = dishByKey.get(k); return c ? dishNeeds(u.portion !== 1 ? scaleDish(c, u.portion) : c, productsById) : new Map(); };
+          const best = homeSwaps(plan.plan, u.id, ctx, (k) => !shortOf(needsOf(k), avail).length)[0];
+          const names = short.map((pid) => productsById.get(pid)?.name || pid).join(', ');
+          const oldName = dishByKey.get(u.key)?.name || '';
+          if (!best) {
+            await setNotice({ weekStart: week, text: `Для «${oldName}» бракує: ${names}. Заміни з того, що є вдома, немає.` });
+            take(u.uses);
+            continue;
+          }
+          const full = { ...plan.plan, [u.id]: best.key };
+          await writePlan(rowsOf(week, { [u.id]: best.key }, plan.locked, cards), full, week, ctx);
+          take(needsOf(best.key));
+          const when = u.date === today ? 'Сьогодні' : 'Завтра';
+          await setNotice({ weekStart: week, text: `${when} замість «${oldName}» — «${dishByKey.get(best.key)?.name}»: бракувало ${names}.`, undo: { week, slotId: u.id, key: u.key } });
+        }
+      } finally { swapping.current = false; }
+    })();
+  }, [view, planIdx, cards, account.sheetId, sync.lastSync, today]);
+
+  // «Повернути» з повідомлення автозаміни: стара страва назад (повторно її не міняємо — ключ уже в 'swapped').
+  async function undoSwap(u) {
+    const plan = weekFromIndex(planIdx, u.week, cards);
+    if (!plan) return;
+    await writePlan(rowsOf(u.week, { [u.slotId]: u.key }, plan.locked, cards), { ...plan.plan, [u.slotId]: u.key }, u.week, ctxFor(u.week));
+    setNotice(null);
+  }
+
+  // «З того, що є» (вибір на головному): страви, для яких усе вдома, і ті, яким бракує одного.
+  const homeList = useMemo(() => {
+    if (!rows || rows.demo || !view) return null;
+    const products = rows.products || [];
+    const st = stockState(products, rows.events || [], today, stockOpts);
+    return { st, products };
+  }, [rows, view, today, stockOpts]);
+  const fromHomeNow = () => {
+    if (!homeList) return null;
+    // Що вдома зараз: людина обирає замість запланованого, тож страви плану не віднімаємо.
+    const avail = availableAt(homeList.st, today);
+    return fromHome(cards, avail, homeList.products, (c) => dishNeeds(c, productsById));
+  };
+
   // «Складати меню автоматично» (settings.generatorMode = auto): у суботу й неділю, якщо на наступний
   // тиждень плану ще немає, Піч складає й підтверджує його сама — Комора одразу бачить закупи.
   const generatorMode = String((rows?.settings || []).find((x) => String(x.id) === 'generatorMode')?.value || 'manual');
@@ -685,6 +757,8 @@ export function App() {
         onNoticeClose={() => setNotice(null)}
         fridge={fridge}
         onFridge={answerFridge}
+        onUndoSwap={undoSwap}
+        fromHomeNow={rows && !rows.demo ? fromHomeNow : null}
       />
     );
   }

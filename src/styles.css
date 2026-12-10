@@ -175,6 +175,7 @@ img { display: block; object-fit: contain; }
 .rcard.on { border-color: var(--accent); }
 .usual { font-size: 14px; font-weight: 700; color: var(--accent-ink); }
 .rcard-name { font-size: 17px; font-weight: 700; line-height: 1.25; }
+.rcard-note { font-size: 14px; font-weight: 600; color: var(--muted); line-height: 1.25; }
 .maybe-out { font-size: 14px; font-weight: 700; line-height: 1.25; color: var(--warn-ink); text-align: center; }
 .maybe-out svg { vertical-align: -2px; margin-right: 4px; }
 .field .day-chips { display: flex; gap: 8px; margin-top: 8px; }

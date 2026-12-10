@@ -158,9 +158,10 @@ export function plannedUses(index, cards, productsById, today, to, cooklog = [])
     const card = byKey.get(keyOf(r.recipeId, cards));
     if (!card) continue;
     const p = Number(String(r.portion || '').replace(',', '.'));
-    out.push({ date: r.date, recipeId: r.recipeId, uses: dishNeeds(p > 0 && p !== 1 ? scaleDish(card, p) : card, productsById) });
+    out.push({ id: r.id, date: r.date, slot: r.slot, key: card.key, portion: p > 0 ? p : 1, recipeId: r.recipeId, uses: dishNeeds(p > 0 && p !== 1 ? scaleDish(card, p) : card, productsById) });
   }
-  return out;
+  const SLOT_ORDER = { breakfast: 0, lunchbox: 1, weekend: 1 };
+  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (SLOT_ORDER[a.slot] ?? 2) - (SLOT_ORDER[b.slot] ?? 2)));
 }
 
 const localDate = (at) => {

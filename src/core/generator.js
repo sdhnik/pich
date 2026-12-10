@@ -439,6 +439,20 @@ export function alternatives(plan, slotId, ctx, n = 3) {
 }
 
 /**
+ * Заміни для слоту лише з того, що є вдома (ok(key) — страві нічого не бракує), найкраща перша.
+ * Решта тижня не змінюється. [{ key, score }]
+ */
+export function homeSwaps(plan, slotId, ctx, ok) {
+  const slot = ctx.slots.find((s) => s.id === slotId);
+  if (!slot) return [];
+  const rest = { ...plan }; delete rest[slotId];
+  return candidatesFor(slot, ctx)
+    .filter((key) => key !== plan[slotId] && allowed(key, slot, rest, ctx) && ok(key))
+    .map((key) => ({ key, score: planScore({ ...rest, [slotId]: key }, ctx) }))
+    .sort((a, b) => b.score - a.score);
+}
+
+/**
  * Що купити й що лишиться: { buy: [{ productId, name, packs, grams, qty, unit }],
  * waste: [{ productId, name, grams }], freeze: [...], unknown: [{ productId, name }] }.
  * qty — в одиницях товару Комори (як packSize), округлено вгору до цілих упаковок.

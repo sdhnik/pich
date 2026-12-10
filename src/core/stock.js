@@ -337,8 +337,10 @@ export function stockState(productRows = [], events = [], date = todayISO(), opt
   for (const p of products) {
     if (p.archived || !byProduct.has(p.id)) continue;
     const mode = deductMode(p, inRecipes);
-    const { rate, stock, frozen, lots } = replay(p, byProduct.get(p.id), date, cook.get(p.id) || null, mode);
-    out.set(p.id, { stock, rate, mode, frozen: (frozen || []).reduce((a, l) => a + l.u, 0), frozenSince: (frozen || []).map((l) => l.since).sort()[0] || null, lots, perGram: perGram(p) });
+    const { rate, stock, frozen, lots, history } = replay(p, byProduct.get(p.id), date, cook.get(p.id) || null, mode);
+    // Точний залишок: зі списанням і з покупкою чи перевіркою після дати списання (раніше — оцінка за швидкістю).
+    const anchor = history.filter((e) => !e.synthetic && ['bought', 'checked', 'ranOut'].includes(e.type)).map((e) => e.date).pop() || null;
+    out.set(p.id, { stock, rate, mode, exact: !!mode && !!anchor && anchor >= COOK.deductFrom, frozen: (frozen || []).reduce((a, l) => a + l.u, 0), frozenSince: (frozen || []).map((l) => l.since).sort()[0] || null, lots, perGram: perGram(p) });
   }
   return out;
 }
