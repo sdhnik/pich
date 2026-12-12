@@ -15,6 +15,7 @@ const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).t
 export function availableAt(state, date, minus = new Map()) {
   const out = new Map();
   for (const [pid, x] of state) {
+    if (x.eatNow) { out.set(pid, { g: Infinity, exact: false, soon: false }); continue; }
     if (x.stock === null) continue;
     // Штуки без ваги штуки: грамів не знаємо, але чи є вдома — знаємо.
     if (!x.perGram) { out.set(pid, { g: x.stock > 0 ? Infinity : 0, exact: false, soon: false }); continue; }

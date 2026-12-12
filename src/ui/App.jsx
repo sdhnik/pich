@@ -509,6 +509,8 @@ export function App() {
 
   const confirmed = useMemo(() => weekFromIndex(planIdx, shown, cards), [planIdx, shown, cards]);
   const past = useMemo(() => new Set(shown <= today ? pastSlots(shown, today) : []), [shown, today]);
+  // Вручну міняти можна й сьогоднішні страви (12 грудня: щоб повернути страву після автозаміни); минулі — ні.
+  const fixedSlots = useMemo(() => new Set([...past].filter((id) => id.slice(0, 10) < today)), [past, today]);
   // Без підтвердженого плану цей тиждень — за звичними днями: що найчастіше стояло в цей день (habitWeek).
   // Наступний тиждень порожній, доки його не складе генератор чи не оберуть страви самі (10 грудня).
   const habitual = useMemo(() => habitWeek(shown, planIdx, cards), [shown, planIdx, cards]);
@@ -735,7 +737,7 @@ export function App() {
   } else if (screen === 'week') {
     body = (
       <Plan
-        weeks={weeks} shown={shown} onShow={setShownWeek} view={planView} past={past} today={today} cards={cards} busy={genBusy}
+        weeks={weeks} shown={shown} onShow={setShownWeek} view={planView} past={fixedSlots} today={today} cards={cards} busy={genBusy}
         alternatives={(id) => (planView && genCtx ? altOf(planView.plan, id, genCtx) : [])}
         onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards), fromDays)} onDiscard={() => setDraft(null)} onUseDays={!fromDays && habitual ? () => setDraft({ weekStart: shown, plan: habitual, locked: {}, seed: 0 }) : null} onSwap={swapDish} onLock={lockDish}
         onBack={() => setScreen('library')}

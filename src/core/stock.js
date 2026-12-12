@@ -355,7 +355,10 @@ export function stockState(productRows = [], events = [], date = todayISO(), opt
   const inRecipes = opts.inRecipes || null;
   const out = new Map();
   for (const p of products) {
-    if (p.archived || p.eatNow || !byProduct.has(p.id)) continue;
+    if (p.archived) continue;
+    // «Купую й одразу з'їдаю» (сінабон): залишку немає, купується в день страви — вважаємо, що є.
+    if (p.eatNow) { out.set(p.id, { stock: null, rate: 0, mode: null, eatNow: true, frozen: 0, lots: null, perGram: perGram(p) }); continue; }
+    if (!byProduct.has(p.id)) continue;
     const mode = deductMode(p, inRecipes);
     const { rate, stock, frozen, lots, history } = replay(p, byProduct.get(p.id), date, cook.get(p.id) || null, mode);
     // Точний залишок: зі списанням і з покупкою чи перевіркою після дати списання (раніше — оцінка за швидкістю).
