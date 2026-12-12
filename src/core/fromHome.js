@@ -43,6 +43,19 @@ export function shortOf(needs, avail) {
   return out;
 }
 
+/**
+ * Чого страві немає вдома (для автозаміни): точно бракує, або залишок невідомий чи нульовий
+ * (12 грудня: «невідомо» — це не «є»; товари, що чекають закупів, відсіює виклик).
+ */
+export function missingOf(needs, avail) {
+  const out = [];
+  for (const [pid, g] of needs || []) {
+    const a = avail.get(pid);
+    if (!(a && a.g > 0) || (a.exact && lacks(g, a))) out.push(pid);
+  }
+  return out;
+}
+
 /** Удома є все для страви: кожен продукт має відомий ненульовий залишок, якого вистачає (як «З того, що є»). */
 export function allAtHome(needs, avail) {
   for (const [pid, g] of needs || []) {

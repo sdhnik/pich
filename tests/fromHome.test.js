@@ -47,3 +47,11 @@ describe('автозаміна: лише страва, для якої є все
     expect(allAtHome(new Map([['eggs', 165]]), avail)).toBe(true);
   });
 });
+
+describe('автозаміна: чого немає вдома', async () => {
+  const { missingOf } = await import('../src/core/fromHome.js');
+  it('невідомий і нульовий залишок — немає', () => {
+    const avail = new Map([['eggs', { g: 345, exact: true }], ['tomato', { g: 0, exact: true }], ['oil', { g: 198, exact: false }]]);
+    expect(missingOf(new Map([['eggs', 165], ['potato', 300], ['tomato', 120], ['oil', 10]]), avail)).toEqual(['potato', 'tomato']);
+  });
+});

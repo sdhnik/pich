@@ -16,7 +16,7 @@ import { keepAwake } from '../wakelock.js';
 import { Library } from './Library.jsx';
 import { Plan } from './Plan.jsx';
 import { makeContext, generateWeek, alternatives as altOf, planSummary, slotsToRebuild, rebuildWeek, homeSwaps, dishNeeds } from '../core/generator.js';
-import { availableAt, shortOf, fromHome, allAtHome } from '../core/fromHome.js';
+import { availableAt, missingOf, fromHome, allAtHome } from '../core/fromHome.js';
 import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, habitWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses } from '../core/plan.js';
 import { dietOf, dayBudget, weekPortions, scaleDish } from '../core/portions.js';
 import { Products } from './Products.jsx';
@@ -377,7 +377,7 @@ export function App() {
     })();
   }, [view, planIdx, cards, account.sheetId, sync.lastSync, today]);
 
-  // Автозаміна (10 грудня): страві сьогодні чи завтра точно бракує продукту (залишок зі списанням) —
+  // Автозаміна (10 грудня): страві сьогодні чи завтра бракує продукту (точно, або залишок невідомий чи нуль, і не чекає закупів) —
   // ставимо страву того ж слоту, для якої все є вдома, без докупівель. Той самий випадок — раз (meta 'swapped').
   const swapping = useRef(false);
   useEffect(() => {
@@ -404,7 +404,7 @@ export function App() {
         const take = (uses) => { for (const [pid, g] of uses) minus.set(pid, (minus.get(pid) || 0) + g); };
         for (const u of planned) {
           const avail = availableAt(st, u.date, minus);
-          const short = shortOf(u.uses, avail).filter((pid) => !toBuy.has(`${mondayOf(u.date)}/${pid}`));
+          const short = missingOf(u.uses, avail).filter((pid) => !toBuy.has(`${mondayOf(u.date)}/${pid}`));
           const key = `${u.id}|${u.recipeId}|${short.sort().join(',')}`;
           if (!short.length || done.includes(key)) { take(u.uses); continue; }
           await setMeta('swapped', [...done.slice(-40), key]);
