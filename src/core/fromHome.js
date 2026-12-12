@@ -43,6 +43,15 @@ export function shortOf(needs, avail) {
   return out;
 }
 
+/** Удома є все для страви: кожен продукт має відомий ненульовий залишок, якого вистачає (як «З того, що є»). */
+export function allAtHome(needs, avail) {
+  for (const [pid, g] of needs || []) {
+    const a = avail.get(pid);
+    if (!(a && a.g > 0 && !lacks(g, a))) return false;
+  }
+  return true;
+}
+
 /**
  * Страви з того, що є (10 грудня: лише ті, для яких удома є все): { ready: [{ card, soon }], oneShort: [] }.
  * Страва не йде, якщо хоч одного продукту бракує, або його залишок невідомий чи нульовий. «Запас» (pantry:
@@ -56,14 +65,10 @@ export function fromHome(cards, avail, productRows, needsOf) {
     if ((card.stages || ['']).length > 1) continue;
     const needs = needsOf(card);
     if (!needs?.size) continue;
-    let soon = 0; let ok = true;
-    for (const [pid, g] of needs) {
-      const a = avail.get(pid);
-      const home = a && a.g > 0 && !lacks(g, a);
-      if (!home) { ok = false; break; }
-      if (a?.soon) soon += 1;
-    }
-    if (ok) ready.push({ card, soon });
+    if (!allAtHome(needs, avail)) continue;
+    let soon = 0;
+    for (const [pid] of needs) if (avail.get(pid)?.soon) soon += 1;
+    ready.push({ card, soon });
   }
   return { ready: ready.sort((a, b) => b.soon - a.soon || a.card.name.localeCompare(b.card.name, 'uk')), oneShort: [] };
 }

@@ -16,7 +16,7 @@ import { keepAwake } from '../wakelock.js';
 import { Library } from './Library.jsx';
 import { Plan } from './Plan.jsx';
 import { makeContext, generateWeek, alternatives as altOf, planSummary, slotsToRebuild, rebuildWeek, homeSwaps, dishNeeds } from '../core/generator.js';
-import { availableAt, shortOf, fromHome } from '../core/fromHome.js';
+import { availableAt, shortOf, fromHome, allAtHome } from '../core/fromHome.js';
 import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, habitWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses } from '../core/plan.js';
 import { dietOf, dayBudget, weekPortions, scaleDish } from '../core/portions.js';
 import { Products } from './Products.jsx';
@@ -413,7 +413,8 @@ export function App() {
           if (!plan) { take(u.uses); continue; }
           const ctx = ctxFor(week);
           const needsOf = (k) => { const c = dishByKey.get(k); return c ? dishNeeds(u.portion !== 1 ? scaleDish(c, u.portion) : c, productsById) : new Map(); };
-          const best = homeSwaps(plan.plan, u.id, ctx, (k) => !shortOf(needsOf(k), avail).length)[0];
+          // Заміна — лише страва, для якої вдома є все (12 грудня: невідомий залишок, як у картоплі, не пускає).
+          const best = homeSwaps(plan.plan, u.id, ctx, (k) => { const n = needsOf(k); return n.size > 0 && allAtHome(n, avail); })[0];
           const names = short.map((pid) => productsById.get(pid)?.name || pid).join(', ');
           const oldName = dishByKey.get(u.key)?.name || '';
           if (!best) {

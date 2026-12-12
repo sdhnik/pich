@@ -37,3 +37,13 @@ describe('з того, що є', () => {
     expect(r.oneShort).toEqual([]);
   });
 });
+
+describe('автозаміна: лише страва, для якої є все', async () => {
+  const { allAtHome } = await import('../src/core/fromHome.js');
+  it('невідомий залишок (картопля) не пускає', () => {
+    const avail = new Map([['eggs', { g: 345, exact: true }], ['tomato', { g: 0, exact: true }]]);
+    expect(allAtHome(new Map([['eggs', 165], ['potato', 300]]), avail)).toBe(false);
+    expect(allAtHome(new Map([['eggs', 165], ['tomato', 120]]), avail)).toBe(false);
+    expect(allAtHome(new Map([['eggs', 165]]), avail)).toBe(true);
+  });
+});
