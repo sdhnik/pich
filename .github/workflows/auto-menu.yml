@@ -7,6 +7,8 @@ name: Меню на тиждень
 #
 # Кіпр узимку UTC+2, улітку UTC+3, тож запуск стоїть на 6:00 і 7:00 UTC: працює той, що вже після 9:00
 # за Кіпром, а другий бачить готовий план і нічого не робить.
+#
+# При падінні menu окремий job report створює/коментує Issue з міткою auto-menu-failure (без логів).
 
 on:
   schedule:
@@ -36,10 +38,10 @@ jobs:
     env:
       TZ: Asia/Nicosia
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - name: Скласти меню
@@ -49,3 +51,22 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'Скласти й записати' && '1' || '' }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: node scripts/auto-menu.js
+
+  report:
+    needs: menu
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Повідомити про збій
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_WORKFLOW: ${{ github.workflow }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+        run: node scripts/report-failure.mjs

@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
-// GitHub Pages віддає сайт з /recipes/ — той самий origin, що й у Комори
-const base = process.env.BASE_PATH ?? '/recipes/';
+// GitHub Pages віддає сайт з /pich/ (явний BASE_PATH у середовищі лишається сильнішим)
+const base = process.env.BASE_PATH ?? '/pich/';
 
 export default defineConfig({
   base,

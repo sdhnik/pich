@@ -25,11 +25,11 @@ const on = (v) => ['1', 'true', 'yes'].includes(String(v || '').toLowerCase());
 
 const b64url = (s) => Buffer.from(s).toString('base64url');
 
-/** Токен доступу службового акаунта (JWT, RS256). */
-export async function serviceToken(key, fetchFn = fetch) {
+/** Токен доступу службового акаунта (JWT, RS256). scopes — опційно (check-dish бере лише readonly). */
+export async function serviceToken(key, fetchFn = fetch, scopes = SCOPES) {
   const now = Math.floor(Date.now() / 1000);
   const head = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claim = b64url(JSON.stringify({ iss: key.client_email, scope: SCOPES.join(' '), aud: key.token_uri || 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const claim = b64url(JSON.stringify({ iss: key.client_email, scope: scopes.join(' '), aud: key.token_uri || 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
   const sig = createSign('RSA-SHA256').update(`${head}.${claim}`).sign(key.private_key).toString('base64url');
   const res = await fetchFn(key.token_uri || 'https://oauth2.googleapis.com/token', {
     method: 'POST',

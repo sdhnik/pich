@@ -13,7 +13,12 @@ import { ingredientGrams } from '../src/core/nutrition.js';
 
 const env = process.env;
 const key = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_KEY);
-const token = await serviceToken(key);
+// Лише читання: spreadsheets.readonly (+ Drive metadata, щоб знайти таблицю). Auto-menu лишає write-scope.
+const READ_SCOPES = [
+  'https://www.googleapis.com/auth/spreadsheets.readonly',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+];
+const token = await serviceToken(key, fetch, READ_SCOPES);
 const q = `name='Господа' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`;
 const sheetId = env.HOSPODA_SHEET_ID || (await (await fetch(`https://www.googleapis.com/drive/v3/files?${new URLSearchParams({ q, fields: 'files(id)', orderBy: 'createdTime' })}`, { headers: { Authorization: `Bearer ${token}` } })).json()).files[0].id;
 const api = sheetsApi(token);
