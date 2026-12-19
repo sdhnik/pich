@@ -11,9 +11,11 @@ import { App } from './ui/App.jsx';
 import { requestPersistence } from './db.js';
 import { unlockAudio } from './alarm.js';
 import { initFullscreen } from './fullscreen.js';
+import { startUpdates } from './update.js';
 import './styles.css';
 
 requestPersistence();
+startUpdates();
 window.addEventListener('pointerdown', unlockAudio, { capture: true });
 initFullscreen();
 render(<App />, document.getElementById('app'));

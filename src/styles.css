@@ -116,6 +116,10 @@ img { display: block; object-fit: contain; }
 .continue-text small { font-size: 15px; font-weight: 600; color: var(--muted); }
 .continue .btn.accent { height: 52px; }
 .note-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 12px 12px 20px; border-radius: 18px; background: rgba(255, 255, 255, .6); font-size: 16px; font-weight: 600; color: var(--ink-2); }
+.compat-notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 760px; margin: 12px auto 0; width: calc(100% - 48px); padding: 12px 12px 12px 20px; border-radius: 18px; background: var(--warn-bg); color: var(--warn-ink); }
+.compat-notice b { display: block; font-size: 16px; font-weight: 600; }
+.compat-notice small { display: block; font-size: 14px; opacity: .85; }
+.compat-notice .btn { flex: none; }
 .note-card.warn { background: var(--warn-bg); color: var(--warn-ink); }
 .note-card .btn.soft { background: #fff; }
 .empty { align-self: center; max-width: 640px; margin-top: 40px; padding: 32px; border-radius: 24px; background: #fff; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; text-align: center; }

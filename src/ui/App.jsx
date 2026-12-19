@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { getMeta, setMeta, delMeta } from '../db.js';
-import { pullRecipes, pushOutbox } from '../sync.js';
+import { getMeta, setMeta, delMeta, pichStorage, onPichStorage } from '../db.js';
+import { pullRecipes, visibleQueue } from '../sync.js';
+import { createFlusher } from '../flusher.js';
+import { heldText, noticeOf } from '../notice.js';
+import { updateState, onUpdate, applyUpdate } from '../update.js';
+import { onStorageEvent } from 'hospoda-core';
 import { hospoda, AuthNeeded } from '../hospoda.js';
 import { legacyConnection, migrate } from '../migrate.js';
 import { buildLibrary } from '../core/recipes.js';
@@ -29,7 +33,7 @@ import { ImportModal } from './ImportModal.jsx';
 import { CaloriesModal } from './CaloriesModal.jsx';
 import { dishNutrition } from '../core/nutrition.js';
 import { importDishes } from '../core/markdown.js';
-import { AlarmBanner } from './components.jsx';
+import { AlarmBanner, Notice } from './components.jsx';
 import { homeAndFrozen } from '../core/autoWeek.js';
 
 const AUTH = 'Вхід у Google минув';
@@ -62,6 +66,8 @@ export function App() {
   // ?start показує стартовий екран і після першого запуску — щоб подивитися.
   const [preview, setPreview] = useState(() => new URLSearchParams(location.search).has('start'));
   const [outbox, setOutboxState] = useState([]); // зміни, що ще не дійшли до таблиці
+  // Передане ядру, але ще не записане в таблицю (PK-04): показується, як і черга, доки черга ядра не спорожніє.
+  const [sent, setSentState] = useState([]);
   const [pushError, setPushError] = useState('');
   const [now, setNow] = useState(Date.now());
   const [draft, setDraftState] = useState(null); // чернетка генератора: { weekStart, plan, locked, seed }
@@ -72,18 +78,30 @@ export function App() {
   const synced = useRef(false); // у цьому запуску таблицю вже прочитано: автоматика працює лише зі свіжими даними
   const sessionRef = useRef(null);
   const outboxRef = useRef([]);
+  const sentRef = useRef([]);
   const rowsRef = useRef(null);
   rowsRef.current = rows;
-  const pushing = useRef(null);
+  const [held, setHeld] = useState(0); // зміни, що чекають оновлення чи виправлення (PK-04)
+  const [heldReason, setHeldReason] = useState('');
+  // Оновлення й сумісність (PK-04): «Є нова версія», база лише для читання, стара вкладка.
+  const [compat, setCompat] = useState({ update: updateState(), storageEvent: '' });
+  const [fatal, setFatal] = useState(null); // база цього пристрою незнайома цій версії
 
   // Завантаження з IndexedDB, потім синхронізація при відкритті.
   useEffect(() => {
+    const stopUpdate = onUpdate((update) => setCompat((c) => ({ ...c, update })));
+    const onStorage = (e) => setCompat((c) => ({ ...c, storageEvent: e.type === 'incompatible' ? c.storageEvent : e.type }));
+    const stopCore = onStorageEvent(onStorage);
+    const stopLocal = onPichStorage(onStorage);
     (async () => {
-      const [r, sy, se, ob, dr, acc, nt] = await Promise.all([getMeta('rows'), getMeta('sync'), getMeta('session'), getMeta('outbox'), getMeta('draft'), hospoda.init().catch(() => hospoda.status()), getMeta('notice')]);
+      const [r, sy, se, ob, dr, acc, nt, sn] = await Promise.all([getMeta('rows'), getMeta('sync'), getMeta('session'), getMeta('outbox'), getMeta('draft'), hospoda.init().catch(() => hospoda.status()), getMeta('notice'), getMeta('sent')]);
       if (r) setRows(r);
       if (nt) setNoticeState(nt);
       if (dr) setDraftState(dr);
       if (ob?.length) { outboxRef.current = ob; setOutboxState(ob); }
+      if (sn?.length) { sentRef.current = sn; setSentState(sn); }
+      // Відкриття бази пройшло: «закрийте інші вкладки» більше не актуальне.
+      setCompat((c) => (c.storageEvent === 'blocked' ? { ...c, storageEvent: '' } : c));
       setAccount(acc);
       if (sy) setSync((x) => ({ ...x, lastSync: sy.lastSync }));
       if (se && se.phase !== 'finish') { sessionRef.current = se; setSessionState(se); }
@@ -93,7 +111,11 @@ export function App() {
       // Токен Google живе годину: перший дотик після паузи сам продовжує вхід, без кнопки «Увійти».
       hospoda.keepSignedIn(() => runSync());
       legacyConnection().then(setLegacy);
-    })();
+    })().catch((err) => {
+      // Порожнього екрана не буде: показуємо, що потрібне оновлення.
+      if (err?.name === 'UpdateRequired') { setFatal(err); setReady(true); } else throw err;
+    });
+    return () => { stopUpdate(); stopCore(); stopLocal(); };
   }, []);
 
   /* ---------- Черга змін для таблиці ---------- */
@@ -104,53 +126,64 @@ export function App() {
     return setMeta('outbox', list);
   }
   const enqueue = (ops) => saveOutbox(outboxRef.current.concat(ops));
-
-  /**
-   * Відправити чергу. Відправлене прибирається лише після успіху; додане тим часом піде наступним заходом.
-   * Помилку видно в бібліотеці й у вікні синхронізації — черга лишається до наступної спроби.
-   */
-  async function flush() {
-    if (!(await hospoda.status()).sheetId) return true;
-    while (pushing.current) await pushing.current;
-    if (!outboxRef.current.length) return true;
-    const ok = await flushOnce();
-    if (ok && outboxRef.current.length) return flush();
-    return ok;
+  function saveSent(list) {
+    sentRef.current = list;
+    setSentState(list);
+    return setMeta('sent', list);
   }
 
-  function flushOnce() {
-    const sent = outboxRef.current;
-    pushing.current = pushOutbox(hospoda, sent)
-      .then(async () => {
-        // Відправлене вже в таблиці: кладемо його в локальну копію, щоб не зникло до наступного читання.
-        const links = sent.filter((o) => o.kind === 'link').map((o) => o.data);
-        const sets = sent.filter((o) => o.kind === 'set').map((o) => o.data);
-        const days = sent.filter((o) => o.kind === 'days').map((o) => o.data);
-        const planRows = sent.filter((o) => o.kind === 'plan').map((o) => o.data);
-        const buyRows = sent.filter((o) => o.kind === 'buy').map((o) => o.data);
-        const settingRows = sent.filter((o) => o.kind === 'setting').map((o) => o.data);
-        // журнал готування (грами для списання) і морозилка — теж, щоб залишки не стрибали до наступного читання
-        const cookRowsSent = sent.filter((o) => o.kind === 'cooklog').map((o) => ({ id: o.data.id, at: o.data.at, recipeId: o.data.recipeId, used: o.data.used, missing: o.data.missing }));
-        const freezerSent = sent.filter((o) => o.kind === 'freezer').map((o) => o.data);
-        if (rowsRef.current && (links.length || sets.length || days.length || planRows.length || buyRows.length || settingRows.length || cookRowsSent.length || freezerSent.length)) {
-          const r = rowsRef.current;
-          const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days), mealPlan: mergePlan(r.mealPlan || [], planRows), buyRequests: mergePlan(r.buyRequests || [], buyRows), settings: mergePlan(r.settings || [], settingRows),
-            cooklog: mergeById(r.cooklog || [], cookRowsSent), freezer: mergeById(r.freezer || [], freezerSent) };
-          rowsRef.current = next;
-          setRows(next);
-          await setMeta('rows', next);
-        }
-        await saveOutbox(outboxRef.current.filter((o) => !sent.includes(o)));
-        setPushError('');
-        return true;
-      })
-      .catch((e) => {
-        if (e instanceof AuthNeeded) setSync((x) => ({ ...x, status: 'auth', error: AUTH }));
-        setPushError(e instanceof AuthNeeded ? AUTH : e.message || 'Не вдалося записати в таблицю');
-        return false;
-      })
-      .finally(() => { pushing.current = null; hospoda.status().then(setAccount); });
-    return pushing.current;
+  /** Відправлене вже в таблиці: кладемо його в локальну копію, щоб не зникло до наступного читання. */
+  async function applySent(sent) {
+    const links = sent.filter((o) => o.kind === 'link').map((o) => o.data);
+    const sets = sent.filter((o) => o.kind === 'set').map((o) => o.data);
+    const days = sent.filter((o) => o.kind === 'days').map((o) => o.data);
+    const planRows = sent.filter((o) => o.kind === 'plan').map((o) => o.data);
+    const buyRows = sent.filter((o) => o.kind === 'buy').map((o) => o.data);
+    const settingRows = sent.filter((o) => o.kind === 'setting').map((o) => o.data);
+    // журнал готування (грами для списання) і морозилка — теж, щоб залишки не стрибали до наступного читання
+    const cookRowsSent = sent.filter((o) => o.kind === 'cooklog').map((o) => ({ id: o.data.id, at: o.data.at, recipeId: o.data.recipeId, used: o.data.used, missing: o.data.missing }));
+    const freezerSent = sent.filter((o) => o.kind === 'freezer').map((o) => o.data);
+    if (rowsRef.current && (links.length || sets.length || days.length || planRows.length || buyRows.length || settingRows.length || cookRowsSent.length || freezerSent.length)) {
+      const r = rowsRef.current;
+      const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days), mealPlan: mergePlan(r.mealPlan || [], planRows), buyRequests: mergePlan(r.buyRequests || [], buyRows), settings: mergePlan(r.settings || [], settingRows),
+        cooklog: mergeById(r.cooklog || [], cookRowsSent), freezer: mergeById(r.freezer || [], freezerSent) };
+      rowsRef.current = next;
+      setRows(next);
+      await setMeta('rows', next);
+    }
+  }
+
+  // Черга → ядро → таблиця (src/flusher.js): прибирається лише передане, утримане не крутить синхронізацію.
+  const flusher = useRef(null);
+  if (!flusher.current) {
+    flusher.current = createFlusher({
+      h: hospoda,
+      get: () => outboxRef.current,
+      save: (list) => saveOutbox(list),
+      getSent: () => sentRef.current,
+      saveSent: (list) => saveSent(list),
+      applySent: (sent) => applySent(sent),
+      connected: async () => !!(await hospoda.status()).sheetId,
+    });
+  }
+
+  /**
+   * Відправити чергу. Помилку чи зміни, що чекають, видно в бібліотеці й у вікні синхронізації —
+   * черга лишається до наступної спроби.
+   */
+  async function flush() {
+    const r = await flusher.current.flush();
+    if (r.ok) {
+      setHeld(r.held);
+      setHeldReason(r.heldReason || '');
+      setPushError(r.held ? heldText(r.held, r.heldReason) : '');
+    } else {
+      const e = r.error;
+      if (e instanceof AuthNeeded) setSync((x) => ({ ...x, status: 'auth', error: AUTH }));
+      setPushError(e instanceof AuthNeeded ? AUTH : e?.message || 'Не вдалося записати в таблицю');
+    }
+    hospoda.status().then(setAccount);
+    return r.ok;
   }
 
   async function runSync() {
@@ -168,11 +201,12 @@ export function App() {
       setSync({ lastSync, status: 'ok', error: '' });
       synced.current = true;
       // Упевнені збіги з товарами Комори дописуємо в таблицю самі.
-      const queued = new Set(outboxRef.current.filter((o) => o.kind === 'link').map((o) => o.data.name.toLowerCase()));
+      // Передане ядру, але ще не в таблиці, теж рахується: інакше кожна синхронізація ставила б його в чергу знову.
+      const queued = new Set(visibleQueue(outboxRef.current, sentRef.current).filter((o) => o.kind === 'link').map((o) => o.data.name.toLowerCase()));
       const auto = planLinks(data.ingredients, data.products).auto.filter((l) => !queued.has(l.name.toLowerCase()));
       if (auto.length) { await enqueue(auto.map((data) => ({ kind: 'link', data }))); flush(); }
       // Наборів більше немає: їхні дні один раз переходять у дні страв, набори — видалені.
-      const queuedSets = new Set(outboxRef.current.filter((o) => o.kind === 'set').map((o) => o.data.id));
+      const queuedSets = new Set(visibleQueue(outboxRef.current, sentRef.current).filter((o) => o.kind === 'set').map((o) => o.data.id));
       const liveSets = (data.sets || []).filter((x) => !queuedSets.has(x.id));
       if (liveSets.length) {
         const fold = foldSets(liveSets, buildLibrary(data), data.recipes);
@@ -227,13 +261,18 @@ export function App() {
   const act = (fn, ...args) => setSession((s) => fn(s, ...args));
 
   // Рядки таблиці + ще не відправлені зміни: зв'язки продуктів, набори й дні страв видно одразу.
-  const pending = (kind) => outbox.filter((o) => o.kind === kind).map((o) => o.data);
+  // Сюди ж — передане ядру, але ще не записане в таблицю (PK-04): після читання таблиці воно не зникає з екрана.
+  // waiting — для лічильника «не записано» (усе, разом із незнайомим); visible — для обчислень і екрана:
+  // лише записи відомого формату, у хронологічному порядку (передане старше за чергу Печі).
+  const waiting = useMemo(() => outbox.concat(sent), [outbox, sent]);
+  const visible = useMemo(() => visibleQueue(outbox, sent), [outbox, sent]);
+  const pending = (kind) => visible.filter((o) => o.kind === kind).map((o) => o.data);
   const view = useMemo(() => {
     if (!rows) return null;
     const links = pending('link');
     const ingredients = applyLinks(rows.ingredients || [], links.concat(planLinks(applyLinks(rows.ingredients || [], links), rows.products || []).auto));
     return { ...rows, ingredients, sets: mergeSets(rows.sets || [], pending('set')), recipes: applyDays(rows.recipes || [], pending('days')) };
-  }, [rows, outbox]);
+  }, [rows, visible]);
   const cards = useMemo(() => (view ? buildLibrary(view) : []), [view]);
   // Калорії кожної страви з етикеток Комори (на одну порцію, без «за бажанням»).
   const nutrition = useMemo(() => {
@@ -248,15 +287,15 @@ export function App() {
     if (!rows) return [];
     const seen = new Set((rows.cooklog || []).map((r) => String(r.id || '')));
     return [...(rows.cooklog || []), ...pending('cooklog').filter((r) => !seen.has(String(r.id)))];
-  }, [rows, outbox]);
-  const freezerRows = useMemo(() => (rows ? mergeById(rows.freezer || [], pending('freezer')) : []), [rows, outbox]);
+  }, [rows, visible]);
+  const freezerRows = useMemo(() => (rows ? mergeById(rows.freezer || [], pending('freezer')) : []), [rows, visible]);
   const stockOpts = useMemo(() => (view ? { cooklog: cookRows, freezer: freezerRows, inRecipes: inRecipesOf(view.recipes || [], view.ingredients || []) } : {}), [view, cookRows, freezerRows]);
   const maybeOut = useMemo(() => (rows && !rows.demo ? outOfStock(rows.products, rows.events, today, stockOpts) : new Set()), [rows, today, stockOpts]);
   const linksAsk = useMemo(() => (view && !rows.demo && (rows.products || []).length ? planLinks(view.ingredients, rows.products).ask : []), [view]);
 
   /* ---------- План тижня (генератор) ---------- */
 
-  const planIdx = useMemo(() => planIndex(rows?.mealPlan || [], pending('plan')), [rows, outbox]);
+  const planIdx = useMemo(() => planIndex(rows?.mealPlan || [], pending('plan')), [rows, visible]);
   const thisWeek = mondayOf(today);
 
   /* ---------- Порції під ціль Безміна (етап 7) ---------- */
@@ -688,12 +727,23 @@ export function App() {
     setScreen('cooking');
   }
 
-  if (!ready) return <div class="boot" />;
+  // Плашка оновлення: ніколи не перериває готування й таймери — під час сесії її немає, оновлення почекає.
+  const compatNotice = noticeOf('Піч', { ...compat, localAccess: pichStorage().access, coreAccess: account.storage?.access, writeBlockedBy: account.writeBlockedBy, held, heldReason });
+  const onCompat = () => (compatNotice?.action === 'update' ? applyUpdate() : window.location.reload());
+
+  // Поки база відкривається (наприклад, її тримає стара вкладка) — плашка замість порожнього екрана.
+  if (!ready) return compatNotice ? <main class="library"><Notice notice={compatNotice} onAction={onCompat} /></main> : <div class="boot" />;
+  if (fatal) return <main class="library"><Notice notice={compatNotice || { text: 'Потрібне оновлення', small: fatal.message }} onAction={onCompat} /></main>;
 
   // Стартовий екран: ще немає ні таблиці, ні прикладів.
   if (preview || (!connected && !rows && !session)) {
     const leave = () => { if (preview) { history.replaceState(null, '', location.pathname); setPreview(false); } };
-    return <Start onSignIn={() => signIn().finally(leave)} onDemo={() => { leave(); return rows || connected ? null : useDemo(); }} />;
+    return (
+      <>
+        <Notice notice={compatNotice} onAction={onCompat} />
+        <Start onSignIn={() => signIn().finally(leave)} onDemo={() => { leave(); return rows || connected ? null : useDemo(); }} />
+      </>
+    );
   }
 
   let body;
@@ -732,7 +782,7 @@ export function App() {
     );
   } else if (screen === 'finish' && session?.phase === 'finish') {
     const logged = session.logged || [];
-    const log = !logged.length ? null : outbox.some((o) => o.kind === 'cooklog' && logged.includes(o.data.id)) ? 'pending' : 'sent';
+    const log = !logged.length ? null : visible.some((o) => o.kind === 'cooklog' && logged.includes(o.data.id)) ? 'pending' : 'sent';
     body = <Finish s={session} log={log} onDone={finishDone} />;
   } else if (screen === 'week') {
     body = (
@@ -750,7 +800,7 @@ export function App() {
       <Library
         cards={libCards}
         todayPlan={todayPlan}
-        unsent={connected && pushError ? { count: outbox.length, error: pushError } : null}
+        unsent={connected && pushError ? { count: waiting.length || held, error: pushError } : null}
         maybeOut={maybeOut}
         nutrition={nutrition}
         onKcal={() => setKcalOpen(true)}
@@ -780,8 +830,10 @@ export function App() {
   }
 
   const showBanner = ring && screen !== 'cooking';
+  const showCompat = screen === 'library' && !session && !ring;
   return (
     <>
+      {showCompat && <Notice notice={compatNotice} onAction={onCompat} />}
       {body}
       {showBanner && (
         <AlarmBanner
@@ -821,7 +873,7 @@ export function App() {
           onLinks={rows && !rows.demo && (rows.products || []).length ? () => { setSyncOpen(false); setLinksOpen(true); } : null}
           onKcal={nutrition.size ? () => { setSyncOpen(false); setKcalOpen(true); } : null}
           linksLeft={linksAsk.length}
-          unsent={outbox.length}
+          unsent={waiting.length || held}
           pushError={pushError}
         />
       )}

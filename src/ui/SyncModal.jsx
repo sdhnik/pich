@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { VERSION as CORE_VERSION } from 'hospoda-core';
 import { testBeep } from '../alarm.js';
 import { fullscreenWanted, setFullscreenWanted } from '../fullscreen.js';
 import { Ico } from './components.jsx';
@@ -29,6 +30,7 @@ export function SyncModal({ account, sync, onClose, onSignIn, onSyncNow, onSignO
           <dt>Таблиця</dt><dd>{connected ? <a href={`https://docs.google.com/spreadsheets/d/${account.sheetId}/edit`} target="_blank" rel="noopener" class="sheet-link">«Господа»<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg></a> : 'не підключено'}</dd>
           <dt>Остання синхронізація</dt><dd>{fmtTime(sync.lastSync)}</dd>
           {sync.status === 'error' && <><dt>Помилка</dt><dd class="err">{sync.error}</dd></>}
+          <dt>Версія</dt><dd>Піч {__APP_VERSION__} · ядро {CORE_VERSION}</dd>
           {unsent > 0 && <><dt>Чекає запису в таблицю</dt><dd class={pushError ? 'err' : ''}>{unsent}{pushError && pushError !== sync.error ? ` · ${pushError}` : ''}</dd></>}
         </dl>
         {!connected || !account.signedIn ? (

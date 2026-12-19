@@ -117,6 +117,17 @@ export function ExitDialog({ text, onStay, onExit }) {
   );
 }
 
+/** Плашка про оновлення й сумісність (PK-04). Дія — лише з дотику. */
+export function Notice({ notice, onAction }) {
+  if (!notice) return null;
+  return (
+    <div class="compat-notice" role="status">
+      <span><b>{notice.text}</b><small>{notice.small}</small></span>
+      {notice.action && <button class="btn accent small" onClick={onAction}>{notice.button}</button>}
+    </div>
+  );
+}
+
 export function AlarmBanner({ title, icon, onOpen, onMute }) {
   return (
     <>

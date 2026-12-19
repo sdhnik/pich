@@ -14,7 +14,9 @@ export default defineConfig({
   plugins: [
     preact(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // PK-04: нова версія не перезавантажує сторінку сама — лише плашка «Є нова версія. Оновити» (src/update.js).
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['icons/*.png'],
       manifest: {
         name: 'Піч',

@@ -16,7 +16,7 @@
 
 import { createSign } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { sheetsApi, SPREADSHEET_TITLE } from 'hospoda-core';
+import { sheetsApi, SPREADSHEET_TITLE, assertCanWrite, VERSION as CORE_VERSION } from 'hospoda-core';
 import { pullRecipes } from '../src/sync.js';
 import { autoWeek } from '../src/core/autoWeek.js';
 import { todayISO } from '../src/core/stock.js';
@@ -52,6 +52,21 @@ export function errorLine(e) {
     return `Помилка таблиці: ${SHEET_ERRORS[status] || `Google відповів помилкою (HTTP ${status})`}.`;
   }
   return `Помилка (${String(e?.name || 'невідома').replace(/[^\w]/g, '').slice(0, 40) || 'невідома'}): подробиці не виводяться, щоб не розкрити дані в публічному журналі.`;
+}
+
+/**
+ * Чи можна цій версії ядра писати в таблицю. Ні — SafeError з фіксованим текстом
+ * (лише номери версій, без даних таблиці: журнал публічний, правила PK-03).
+ */
+export async function canWrite(api, sheetId) {
+  try {
+    await assertCanWrite(api, sheetId);
+  } catch (e) {
+    if (e?.name !== 'UpdateRequired') throw e;
+    throw new SafeError(/^\d+\.\d+\.\d+$/.test(String(e.need))
+      ? `таблиця приймає записи лише від ядра ${e.need} або новішого, а автоменю на ядрі ${CORE_VERSION}. Нічого не записано: оновіть Піч`
+      : 'у таблиці незрозуміла позначка мінімальної версії ядра. Нічого не записано');
+  }
 }
 
 /** Токен доступу службового акаунта (JWT, RS256). scopes — опційно (check-dish бере лише readonly). */
@@ -134,6 +149,10 @@ export async function main({ env = process.env, fetchFn = globalThis.fetch, now 
   log(`Тиждень ${weekLabel(r.week)}: складено ${slots} прийомів їжі (${dishes} різних страв), закупів для Комори: ${buys}.`);
 
   if (on(env.DRY_RUN)) { log('Перевірка: у таблицю нічого не записано. Меню видно лише після запису — у Печі.'); return; }
+
+  // PK-04: таблиця може вимагати новішого ядра для запису (позначка hospoda.minWriterCore).
+  // Перевіряємо до першого запису; якщо не можна — нічого не пишемо, запуск падає й створює Issue.
+  await canWrite(api, sheetId);
 
   // Поки складали, план міг з'явитися з планшета — перевіряємо ще раз перед записом.
   const again = autoWeek(await pullRecipes(h), today, { force: true });
