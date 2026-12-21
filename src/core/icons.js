@@ -1,4 +1,4 @@
-// Словник іконок: Fluent Food Extended v1.1 (Microsoft Fluent Emoji 3D, MIT + кастомні) і Fluent Spices v1.0.
+// Словник іконок: Fluent Food Extended v1.1 (Microsoft Fluent Emoji 3D, MIT + кастомні), Fluent Spices v1.0 і Fluent Household v1.0.
 // Файли: public/icons/items/<id>.webp. Ключові слова — цілі фрази з пакета.
 
 export const CATEGORIES = [
@@ -63,10 +63,10 @@ export const ICONS = [
   ["honey", "sweet", "Мед", ["мед"]],
   ["choco", "sweet", "Шоколад", ["шоколад"]],
   ["cookie", "sweet", "Печиво", ["печиво", "крекер"]],
-  ["lotion", "home", "Засоби догляду", ["засіб", "ополіскувач", "порошок", "гель", "шампунь"]],
-  ["soap", "home", "Мило", ["мило"]],
-  ["sponge", "home", "Губка", ["губка"]],
-  ["paper", "home", "Папір", ["папір", "серветки", "рушники", "туалетний папір"]],
+  ["lotion", "home", "Засоби догляду", ["засоби догляду"]],
+  ["soap", "home", "Мило", ["мило", "тверде мило", "брускове мило", "soap", "bar soap"]],
+  ["sponge", "home", "Губка", ["губка банна", "мочалка"]],
+  ["paper", "home", "Папір", ["папір", "серветки", "паперові серветки"]],
   ["bucket", "home", "Відро", ["відро", "прибирання"]],
   ["salt", "grocery", "Сіль", ["сіль"]],
   ["cart", "other", "Інше", []],
@@ -102,7 +102,7 @@ export const ICONS = [
   ["pancakes", "ready", "Оладки", ["панкейки", "оладки"]],
   ["waffles", "sweet", "Вафлі", ["вафлі"]],
   ["pizza", "ready", "Піца", ["піца"]],
-  ["toothbrush", "home", "Зубна щітка", ["зубна щітка"]],
+  ["toothbrush", "home", "Зубна щітка", ["зубна щітка", "toothbrush"]],
   ["poultry_mince", "meat", "Курячий фарш", ["курячий фарш", "фарш курячий", "фарш індички", "індичий фарш", "тефтелі"]],
   ["salmon", "meat", "Лосось", ["лосось", "лосося", "філе лосося", "сьомга", "salmon"]],
   ["canned_tuna", "meat", "Тунець консервований", ["тунець", "тунець консервований", "тунець у власному соку", "консервований тунець", "tuna"]],
@@ -166,10 +166,46 @@ export const ICONS = [
   ["white_fish", "meat", "Біла риба", ["біла риба", "філе білої риби", "тріска", "хек", "white fish"]],
   ["green_lentils", "grocery", "Сочевиця зелена", ["зелена сочевиця", "сочевиця зелена", "green lentils"]],
   ["turkey", "meat", "Індичка", ["індичка", "філе індички", "індиче філе", "індичатина", "turkey"]],
+  // Fluent Household v1.0 (21 грудня 2026): 35 побутових товарів.
+  ["mouthwash", "home", "Ополіскувач для рота", ["засіб для полоскання роту", "ополіскувач для рота", "ополіскувач рота", "mouthwash"]],
+  ["shampoo", "home", "Шампунь", ["шампунь", "shampoo"]],
+  ["air_freshener", "home", "Освіжувач повітря", ["освіжувач повітря", "аерозольний освіжувач", "air freshener"]],
+  ["kitchen_towels", "home", "Кухонні рушники", ["кухонні рушники", "рушники для кухні", "тканинні рушники", "kitchen towels", "tea towels"]],
+  ["paper_towels", "home", "Паперові рушники", ["паперові рушники", "паперовий рушник", "paper towels", "рушники паперові", "кухонний папір"]],
+  ["toilet_tablets", "home", "Таблетки для унітазу", ["таблетки для унітазу", "туалетні таблетки", "toilet tablets"]],
+  ["trash_bags", "home", "Сміттєві пакети", ["сміттєві пакети", "пакети для сміття", "мусорні пакети", "trash bags", "bin bags", "пакети сміттєві"]],
+  ["baking_paper", "home", "Папір для випікання", ["папір для випікання", "пергамент", "пергаментний папір", "baking paper", "parchment paper"]],
+  ["toothpaste", "home", "Зубна паста", ["зубна паста", "toothpaste"]],
+  ["sink_cleaner", "home", "Засіб для умивальника", ["засіб для умивальника", "миючий засіб для умивальника", "засіб для раковини", "sink cleaner"]],
+  ["bath_cleaner", "home", "Засіб для ванни", ["засіб для ванни", "миючий засіб для ванни", "bath cleaner", "bathtub cleaner"]],
+  ["dishwashing_liquid", "home", "Засіб для миття посуду", ["засіб для миття посуду", "рідина для миття посуду", "dishwashing liquid", "dish soap", "засіб для посуду", "фейрі", "fairy"]],
+  ["dishwasher_tablets", "home", "Таблетки для посудомийної машини", ["таблетки для посудомийної машини", "таблетки для посудомийки", "dishwasher tablets", "капсули для посудомийки", "капсули для посудомийної машини"]],
+  ["laundry_detergent", "home", "Гель для прання", ["гель для прання", "засіб для прання", "laundry detergent", "laundry gel", "пральний порошок", "порошок для прання", "капсули для прання"]],
+  ["fabric_softener", "home", "Кондиціонер для білизни", ["кондиціонер для білизни", "ополіскувач для білизни", "fabric softener", "кондиціонер", "ополіскувач для білья"]],
+  ["glass_cleaner", "home", "Засіб для миття скла", ["засіб для миття скла", "засіб для вікон", "glass cleaner", "window cleaner"]],
+  ["floor_cleaner", "home", "Засіб для миття підлоги", ["засіб для миття підлоги", "засіб для підлоги", "floor cleaner"]],
+  ["limescale_remover", "home", "Засіб від накипу", ["засіб від накипу", "засіб для видалення накипу", "limescale remover", "descaler"]],
+  ["toilet_cleaner", "home", "Засіб для чищення унітазу", ["засіб для чищення унітазу", "засіб для унітазу", "toilet cleaner", "доместос", "domestos"]],
+  ["dish_sponges", "home", "Губки для посуду", ["губки для посуду", "губка для посуду", "dish sponges", "губка", "губки", "кухонна губка"]],
+  ["microfiber_cloths", "home", "Серветки з мікрофібри", ["серветки з мікрофібри", "мікрофібра", "microfiber cloths", "microfibre cloths"]],
+  ["aluminum_foil", "home", "Алюмінієва фольга", ["алюмінієва фольга", "фольга", "aluminum foil", "aluminium foil", "фольга харчова"]],
+  ["cling_film", "home", "Харчова плівка", ["харчова плівка", "cling film", "plastic wrap", "плівка харчова"]],
+  ["freezer_bags", "home", "Пакети для заморожування", ["пакети для заморожування", "пакети для морозилки", "freezer bags"]],
+  ["toilet_paper", "home", "Туалетний папір", ["туалетний папір", "toilet paper", "toilet roll", "туалетка"]],
+  ["wet_wipes", "home", "Вологі серветки", ["вологі серветки", "wet wipes"]],
+  ["shower_gel", "home", "Гель для душу", ["гель для душу", "shower gel", "body wash", "гель для душа"]],
+  ["liquid_soap", "home", "Рідке мило", ["рідке мило", "мило рідке", "liquid soap", "hand soap"]],
+  ["deodorant", "home", "Дезодорант", ["дезодорант", "антиперспірант", "deodorant", "antiperspirant"]],
+  ["dental_floss", "home", "Зубна нитка", ["зубна нитка", "dental floss"]],
+  ["cotton_swabs", "home", "Ватні палички", ["ватні палички", "вушні палички", "cotton swabs", "cotton buds"]],
+  ["shaving_foam", "home", "Засіб для гоління", ["засіб для гоління", "піна для гоління", "shaving foam", "shaving cream"]],
+  ["razor_cartridges", "home", "Бритвені касети", ["бритвені касети", "касети для бритви", "леза для бритви", "razor cartridges", "razor blades"]],
 ].map(([id, category, label, keywords]) => ({ id, category, label, keywords }));
 
 // Запасний пошук за основами слів (для відмінків і скорочень): основа → іконка.
 const STEMS = [
+  // побут і гігієна — першими: їхні основи не збігаються з продуктами, а назви на кшталт «засіб для посуду» мають іти сюди
+  ['унітаз', 'toilet_cleaner'], ['посудомий', 'dishwasher_tablets'], ['посуд', 'dishwashing_liquid'], ['пранн пральн', 'laundry_detergent'], ['кондиціонер', 'fabric_softener'], ['скла вікон вікна дзеркал', 'glass_cleaner'], ['підлог', 'floor_cleaner'], ['накип антинакип', 'limescale_remover'], ['ванн', 'bath_cleaner'], ['умивальник раковин', 'sink_cleaner'], ['освіжувач', 'air_freshener'], ['шампун', 'shampoo'], ['душу', 'shower_gel'], ['дезодорант антиперспірант', 'deodorant'], ['гоління', 'shaving_foam'], ['бритв лез касет', 'razor_cartridges'], ['ватн вушн', 'cotton_swabs'], ['фольг', 'aluminum_foil'], ['плівк', 'cling_film'], ['пергамент', 'baking_paper'], ['морозилк заморожуван', 'freezer_bags'], ['мікрофібр', 'microfiber_cloths'], ['смітт сміттєв мусор', 'trash_bags'], ['вологі', 'wet_wipes'], ['туалетн', 'toilet_paper'], ['засіб ополіскувач гель', 'lotion'], ['мило', 'soap'], ['губк', 'dish_sponges'], ['рушник паперов', 'paper_towels'], ['папір серветк', 'paper'], ['щітк', 'toothbrush'],
   ['маслин олив', 'olive'], ['кисломол творог', 'cottage_cheese'], ['сирник', 'syrnyky'], ['йогурт скір skyr', 'yogurt'], ['кефір ряжан', 'kefir'],
   ['сметан', 'sour_cream'], ['молок вершк', 'milk'], ['халум', 'halloumi'], ['фет', 'feta'], ['сир сирок бринз моцарел', 'cheese'], ['масл маргарин', 'butter'], ['яйц яйце', 'egg'],
   ['синабон сінабон кориц', 'cinnamon_roll'], ['хліб батон', 'bread'], ['багет', 'baguette'], ['тортиль тортіль лаваш піта', 'flatbread'], ['круасан випічк булк', 'croissant'],
@@ -190,7 +226,6 @@ const STEMS = [
   ['кавун', 'watermelon'], ['какао', 'cocoa'], ['кав', 'coffee'], ['чай', 'tea'], ['сік соки нектар', 'juice'], ['вод', 'water'],
   ['мед', 'honey'], ['варен джем повидл конфітюр', 'jam'], ['сироп', 'maple_syrup'], ['шоколад', 'choco'], ['цукерк', 'candy'], ['печив крекер', 'cookie'],
   ['млин налисник', 'crepes'], ['оладк панкейк', 'pancakes'],
-  ['засіб ополіскувач порош гель шампун', 'lotion'], ['мило', 'soap'], ['губк', 'sponge'], ['папір паперов серветк рушник', 'paper'], ['щітк', 'toothbrush'],
 ].flatMap(([stems, id]) => stems.split(' ').map((s) => [s, id]));
 
 const byId = Object.fromEntries(ICONS.map((i) => [i.id, i]));
