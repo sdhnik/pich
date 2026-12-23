@@ -24,6 +24,41 @@ export function homeAndFrozen(products, state) {
   return { home: homeGrams(products, fresh), frozen };
 }
 
+/**
+ * Журнал готування для екрана й генератора: рядки таблиці + невідправлені (queued — дані записів cooklog
+ * з visibleQueue: передані ядру й ті, що чекають у черзі Печі; невідомі формати туди не потрапляють).
+ * Той самий запис (id) — раз.
+ */
+export function withQueuedCooking(cooklog = [], queued = []) {
+  const seen = new Set(cooklog.map((r) => str(r.id)).filter(Boolean));
+  const out = [...cooklog];
+  for (const r of queued) {
+    if (seen.has(str(r.id))) continue;
+    seen.add(str(r.id));
+    out.push(r);
+  }
+  return out;
+}
+
+/**
+ * Контекст генератора на тиждень — один для ручної генерації, автоменю на планшеті й GitHub Actions.
+ * planIdx — planIndex (з невідправленими змінами плану), cooklog і freezer — теж уже з невідправленими.
+ */
+export function weekContext({ weekStart, today, cards, recipes = [], ingredients = [], products = [], events = [], planIdx = new Map(), cooklog = [], freezer = [], seed = 0 }) {
+  const productsById = new Map(products.map((p) => [String(p.id), p]));
+  // Запаси на день закупів (неділя перед тижнем; для поточного тижня — сьогодні) — уже без страв плану,
+  // які ще приготуємо до нього; заморожене окремо.
+  const shop = weekStart > today ? addDays(weekStart, -1) : today;
+  const stock = stockState(products, events, shop, {
+    cooklog, freezer, inRecipes: inRecipesOf(recipes, ingredients),
+    planned: plannedUses(planIdx, cards, productsById, today, shop, cooklog),
+  });
+  return makeContext({
+    weekStart, today, dishes: cards, recipes, products, ...homeAndFrozen(products, stock),
+    bought: lastBought(events), cooklog, plan: planIdx, seed,
+  });
+}
+
 const setting = (rows, id, def) => str((rows.settings || []).find((x) => str(x.id) === id)?.value) || def;
 
 /**
@@ -45,13 +80,9 @@ export function autoWeek(rows, today, { seed = Date.now() % 100000 + 1, force = 
   if (weekFromIndex(planIdx, week, cards)) return { week, skip: 'план на цей тиждень уже є' };
 
   const productsById = new Map(products.map((p) => [String(p.id), p]));
-  const stockOpts = { cooklog: rows.cooklog || [], freezer: rows.freezer || [], inRecipes: inRecipesOf(view.recipes || [], ingredients) };
-  // Запаси на день закупів (неділя перед тижнем) — уже без страв плану, які ще приготуємо до нього.
-  const shop = week > today ? addDays(week, -1) : today;
-  const ctx = makeContext({
-    weekStart: week, dishes: cards, recipes: view.recipes || [], products,
-    ...homeAndFrozen(products, stockState(products, rows.events || [], shop, { ...stockOpts, planned: plannedUses(planIdx, cards, productsById, today, shop, rows.cooklog || []) })),
-    bought: lastBought(rows.events || []), cooklog: rows.cooklog || [], seed,
+  const ctx = weekContext({
+    weekStart: week, today, cards, recipes: view.recipes || [], ingredients, products, events: rows.events || [],
+    planIdx, cooklog: rows.cooklog || [], freezer: rows.freezer || [], seed,
   });
   const { plan } = generateWeek(ctx);
   if (!Object.keys(plan).length) return { week, skip: 'генератор не знайшов страв' };

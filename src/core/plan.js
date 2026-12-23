@@ -1,7 +1,8 @@
 // План тижня (вкладка mealPlan) і чернетка генератора: перетворення між рядками таблиці,
 // слотами генератора й картками страв. Чисті функції.
 
-import { addDays, daysBetween, weekSlots, fits, planProducts, dishNeeds } from './generator.js';
+import { addDays, daysBetween, localDate, mondayOf } from './dates.js';
+import { weekSlots, fits, planProducts, dishNeeds } from './generator.js';
 import { scaleDish } from './portions.js';
 
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
@@ -11,11 +12,7 @@ export const SLOT_TITLE = { breakfast: 'Сніданок', lunchbox: 'Ланч-�
 /** Назва слоту для екрана. У вихідні обидві страви з розділу «Вихідні»: сніданок і обід. */
 export const slotTitle = (s) => (s.weekend ? (s.slot === 'breakfast' ? 'Сніданок' : 'Обід') : SLOT_TITLE[s.slot]);
 
-/** Понеділок тижня, в якому лежить дата. */
-export function mondayOf(iso) {
-  const wd = new Date(`${iso}T12:00:00Z`).getUTCDay(); // 0 = неділя
-  return addDays(iso, -((wd + 6) % 7));
-}
+export { mondayOf };
 
 const MONTHS = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 /** «14–20 грудня» / «28 грудня – 3 січня». */
@@ -199,9 +196,3 @@ export function plannedUses(index, cards, productsById, today, to, cooklog = [])
   const SLOT_ORDER = { breakfast: 0, lunchbox: 1, weekend: 1 };
   return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (SLOT_ORDER[a.slot] ?? 2) - (SLOT_ORDER[b.slot] ?? 2)));
 }
-
-const localDate = (at) => {
-  const d = new Date(at);
-  if (Number.isNaN(d.getTime())) return str(at).slice(0, 10);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};

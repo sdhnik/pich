@@ -8,21 +8,21 @@
 //    раз на тиждень, страва не стоїть на дні, коли її швидкопсувний продукт уже зіпсувався.
 // 3. Бали: оцінка страви, звичний день (поле «дні»), доїдання запасів; великий штраф за залишок
 //    упаковки, що зіпсується (допуск 10% упаковки); заморожений залишок (freezable) — малий штраф.
-// 4. Жадібно слот за слотом, потім проходи заміни й обміну днів, поки сума балів росте.
+//    Ротація між тижнями (rotation.js): страви сусіднього тижня — лише коли іншої немає, далі штраф згасає.
+// 4. Жадібно слот за слотом; порожній слот заповнюється перестановкою вже вибраних страв; потім проходи заміни й обміну днів, поки сума балів росте.
 //
 // Продукти рахуються в грамах: товар Комори (unit g/kg/ml/l/pcs, packSize, gramsPerPiece) → грами.
 
 import { ingredientGrams } from './nutrition.js';
 import { scaleDish } from './portions.js';
+import { addDays, daysBetween, weekday } from './dates.js';
+import { ROTATION, dishHistory, rotationScore } from './rotation.js';
 
-const DAY = 86400000;
+export { addDays, daysBetween };
+
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
 const num = (v) => { const s = str(v).replace(',', '.'); if (!s) return undefined; const n = Number(s); return Number.isFinite(n) ? n : undefined; };
 const bool = (v) => ['true', '1', 'так'].includes(str(v).toLowerCase());
-const toDays = (iso) => { const [y, m, d] = iso.split('-').map(Number); return Date.UTC(y, m - 1, d) / DAY; };
-const fromDays = (n) => new Date(n * DAY).toISOString().slice(0, 10);
-export const addDays = (iso, n) => fromDays(toDays(iso) + n);
-export const daysBetween = (a, b) => toDays(b) - toDays(a);
 
 export const WEEKDAY_SLOTS = ['breakfast', 'lunchbox'];
 export const WEEKEND_SLOTS = ['breakfast', 'weekend'];
@@ -52,7 +52,7 @@ export const W = {
 
 /** Понеділок тижня, що настає після дати (неділя → наступний день; понеділок → через тиждень). */
 export function nextWeekStart(today) {
-  const wd = new Date(toDays(today) * DAY).getUTCDay(); // 0 = неділя
+  const wd = weekday(today); // 0 = неділя
   return addDays(today, wd === 0 ? 1 : 8 - wd);
 }
 
@@ -247,8 +247,8 @@ function dishScore(key, slot, ctx) {
   const meta = ctx.meta.get(d.recipeId) || {};
   let s = 0;
   if (meta.rating) s += W.rating * (meta.rating - 3);
-  const wd = new Date(toDays(slot.date) * DAY).getUTCDay();
-  if ((d.days || []).includes(wd)) s += W.usual;
+  if ((d.days || []).includes(weekday(slot.date))) s += W.usual;
+  s += rotationScore(d.recipeId, ctx);
   s += ctx.jitter(key);
   return s;
 }
@@ -276,7 +276,7 @@ export function planScore(plan, ctx) {
     const waste = r.wasteG / p.packG;
     if (waste > WASTE_TOLERANCE) s -= W.waste * waste;
     if (r.freezeG / p.packG > WASTE_TOLERANCE) s -= W.freeze * (r.freezeG / p.packG);
-    s -= W.spoiled * r.spoiledUses + W.frozen * r.frozenUses;
+    s -= (W.spoiled + ROTATION.spoiledFirst) * r.spoiledUses + W.frozen * r.frozenUses;
     // Після закупів (перебудова): чого не було — не купиш, а будь-яка докупівля — зайвий похід.
     if (r.fromBuyG > 1e-6) s -= ctx.noBuy?.has(pid) ? W.missing : ctx.afterShop ? W.extra : 0;
   }
@@ -300,20 +300,13 @@ function usesCount(pid, plan, ctx) {
 
 // ——— Жорсткі фільтри ———
 
-function allowed(key, slot, plan, ctx) {
+/** Чи може страва стояти в слоті сама по собі, без огляду на решту тижня: розділ, інтервал від готувань, свіжість. */
+function fitsAlone(key, slot, ctx) {
   const d = ctx.dishes.get(key);
   if (!fits(d, slot)) return false;
-  const meta = ctx.meta.get(d.recipeId) || {};
-  const gap = meta.minDaysBetween || 0;
-  for (const other of ctx.slots) {
-    const k = plan[other.id];
-    if (!k || other.id === slot.id) continue;
-    const od = ctx.dishes.get(k);
-    if (od.recipeId === d.recipeId && Math.abs(daysBetween(other.date, slot.date)) < Math.max(gap, 1)) return false;
-    if (meta.family && (ctx.meta.get(od.recipeId) || {}).family === meta.family) return false;
-  }
-  const last = ctx.lastCooked.get(d.recipeId);
-  if (gap && last && daysBetween(last, slot.date) < gap) return false;
+  const gap = ctx.meta.get(d.recipeId)?.minDaysBetween || 0;
+  // Інтервал до кожного готування: і того, що вже було, і запланованого, але ще не приготованого.
+  if (gap && (ctx.history.cookDates.get(d.recipeId) || []).some((date) => Math.abs(daysBetween(date, slot.date)) < gap)) return false;
   // Швидкопсувне, якого вдома немає, не доживе до цього дня.
   for (const [pid] of ctx.needs.get(key) || []) {
     const p = ctx.products.get(pid);
@@ -322,6 +315,20 @@ function allowed(key, slot, plan, ctx) {
   }
   return true;
 }
+
+/** Слоти плану, з якими страва в цьому слоті не вживається: та сама страва зачасто або та сама родина. */
+function clashes(key, slot, plan, ctx) {
+  const { recipeId } = ctx.dishes.get(key);
+  const { minDaysBetween = 0, family = '' } = ctx.meta.get(recipeId) || {};
+  return ctx.slots.filter((other) => {
+    if (!plan[other.id] || other.id === slot.id) return false;
+    const id = ctx.dishes.get(plan[other.id]).recipeId;
+    return (id === recipeId && Math.abs(daysBetween(other.date, slot.date)) < Math.max(minDaysBetween, 1))
+      || (family && ctx.meta.get(id)?.family === family);
+  });
+}
+
+const allowed = (key, slot, plan, ctx) => fitsAlone(key, slot, ctx) && !clashes(key, slot, plan, ctx).length;
 
 // ——— Контекст і пошук ———
 
@@ -332,23 +339,19 @@ function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i += 1) 
  * dishes — картки з buildLibrary (лише страви без заготовок: багатоетапні поки не плануються).
  * recipes — рядки recipes (family, minDaysBetween, rating). products — рядки Комори.
  * home — Map<productId, грами вдома на день закупів>; bought — Map<productId, дата останньої покупки>
- * (з неї рахується термін домашнього запасу). cooklog — рядки журналу (at, recipeId).
+ * (з неї рахується термін домашнього запасу). cooklog — рядки журналу (at, recipeId), разом з невідправленими.
+ * plan — підтверджений план з planIndex (усі тижні), today — сьогоднішня дата: з них і журналу складається
+ * історія страв (rotation.js).
  * noBuy — товари, яких не було в магазині; afterShop — закупи вже були (перебудова тижня).
  * frozen — Map<productId, { grams, since }>: заморожені залишки (не входять у home), генератор бере їх першими.
  */
-export function makeContext({ weekStart, dishes = [], recipes = [], products = [], home = new Map(), bought = new Map(), cooklog = [], seed = 0, noBuy = new Set(), afterShop = false, frozen = new Map() }) {
+export function makeContext({ weekStart, dishes = [], recipes = [], products = [], home = new Map(), bought = new Map(), cooklog = [], plan = new Map(), today = addDays(weekStart, -1), seed = 0, noBuy = new Set(), afterShop = false, frozen = new Map() }) {
   const productRows = new Map(products.map((r) => [str(r.id), r]));
   const prod = new Map(products.map((r) => [str(r.id), parseGenProduct(r)]));
   const meta = new Map(recipes.map((r) => [str(r.id), {
     family: str(r.family), minDaysBetween: num(r.minDaysBetween) || 0, rating: num(r.rating) || 0,
   }]));
   const plannable = dishes.filter((d) => (d.stages || ['']).length <= 1);
-  const lastCooked = new Map();
-  for (const r of cooklog) {
-    const date = str(r.at).slice(0, 10);
-    const id = str(r.recipeId);
-    if (id && date && (!lastCooked.has(id) || lastCooked.get(id) < date)) lastCooked.set(id, date);
-  }
   const shopDate = addDays(weekStart, -1);
   const homeExp = new Map();
   for (const [pid, date] of bought) {
@@ -359,7 +362,8 @@ export function makeContext({ weekStart, dishes = [], recipes = [], products = [
   const frozenCtx = new Map();
   for (const [pid, f] of frozen) if (f?.grams > 0) frozenCtx.set(pid, { g: f.grams, days: f.since ? daysBetween(f.since, shopDate) : 0 });
   return {
-    weekStart, slots: weekSlots(weekStart), products: prod, productRows, meta, home, homeExp, lastCooked, noBuy, afterShop, frozen: frozenCtx,
+    weekStart, slots: weekSlots(weekStart), products: prod, productRows, meta, home, homeExp, noBuy, afterShop, frozen: frozenCtx,
+    history: dishHistory({ weekStart, today, cooklog, plan }),
     dishes: new Map(plannable.map((d) => [d.key, d])),
     needs: new Map(plannable.map((d) => [d.key, dishNeeds(d, productRows)])),
     jitter: (key) => (seed ? ((hashStr(`${seed}:${key}`) % 1000) / 1000) * W.jitter : 0),
@@ -369,12 +373,71 @@ export function makeContext({ weekStart, dishes = [], recipes = [], products = [
 const candidatesFor = (slot, ctx) => [...ctx.dishes.values()].filter((d) => fits(d, slot)).map((d) => d.key);
 
 /**
+ * Поставити страву в порожній слот, переставляючи вже вибрані: страва займає слот, а та, що їй заважає,
+ * шукає собі інше місце — і так ланцюжком (як у пошуку найбільшого паросполучення). Рухаються лише слоти free.
+ * ok(key, slot) — які страви можна ставити. Повертає новий план, де зайняті всі попередні слоти й цей, або null.
+ */
+function seat(plan, slot, ctx, free, ok, seen = new Set()) {
+  const options = candidatesFor(slot, ctx)
+    .filter((key) => !seen.has(`${slot.id}|${key}`) && ok(key, slot) && fitsAlone(key, slot, ctx))
+    .map((key) => ({ key, out: clashes(key, slot, plan, ctx), score: dishScore(key, slot, ctx) }))
+    .filter((x) => x.out.every((s) => free.has(s.id)))
+    .sort((a, b) => a.out.length - b.out.length || b.score - a.score);
+  for (const { key, out } of options) {
+    const step = `${slot.id}|${key}`;
+    if (seen.has(step)) continue;
+    seen.add(step);
+    let next = { ...plan, [slot.id]: key };
+    for (const s of out) delete next[s.id];
+    for (const s of out) {
+      if (!next[s.id]) next = seat(next, s, ctx, free, ok, seen);
+      if (!next) break;
+    }
+    if (next) return next;
+  }
+  return null;
+}
+
+/**
+ * Порядок пріоритетів після жадібного вибору: спершу зайняти всі слоти, які можна, потім прибрати зайві повтори
+ * сусіднього тижня. М'які бали тут не вирішують — їх далі покращують заміни й обміни, які слотів не звільняють.
+ */
+function completeWeek(start, freeSlots, ctx) {
+  let plan = start;
+  const free = new Set(freeSlots.map((s) => s.id));
+  const repeats = (key) => ctx.history.weeksAgo.get(ctx.dishes.get(key).recipeId) === 1;
+  const spoils = (key, slot) => [...planProducts({ [slot.id]: key }, ctx).values()].some((p) => p.spoiledUses);
+  // Нову страву шукаємо спершу серед неповторів, потім серед повторів. Перестановка не ставить страву на день,
+  // до якого її продукт не доживе: заради повного меню безпеку продуктів не порушуємо.
+  const among = (base, test) => (key, slot) => (base.has(key) || test(key)) && !spoils(key, slot);
+  for (const slot of freeSlots) {
+    if (plan[slot.id]) continue;
+    const base = new Set(Object.values(plan));
+    plan = seat(plan, slot, ctx, free, among(base, (key) => !repeats(key)))
+      || seat(plan, slot, ctx, free, among(base, () => true)) || plan;
+  }
+  // Кожна вдала спроба прибирає повтор, тож цикл скінченний.
+  for (let again = true; again;) {
+    again = false;
+    for (const slot of freeSlots) {
+      if (!plan[slot.id] || !repeats(plan[slot.id])) continue;
+      const { [slot.id]: old, ...rest } = plan;
+      const base = new Set(Object.values(rest));
+      base.delete(old);
+      const next = seat(rest, slot, ctx, free, among(base, (key) => !repeats(key)));
+      if (next && planScore(next, ctx) > planScore(plan, ctx)) { plan = next; again = true; }
+    }
+  }
+  return plan;
+}
+
+/**
  * Складає тиждень. locked — { slotId: dishKey }, ці слоти не міняються; skip — слоти, що лишаються
  * як є (минулі дні тижня).
  * Повертає { plan: { slotId: dishKey }, score }.
  */
 export function generateWeek(ctx, { locked = {}, skip = [], passes = 4 } = {}) {
-  const plan = { ...locked };
+  let plan = { ...locked };
   const free = ctx.slots.filter((s) => !locked[s.id] && !skip.includes(s.id));
   // Жадібно: спершу слоти з найменшим вибором.
   const order = [...free].sort((a, b) => candidatesFor(a, ctx).length - candidatesFor(b, ctx).length || a.day - b.day);
@@ -387,6 +450,7 @@ export function generateWeek(ctx, { locked = {}, skip = [], passes = 4 } = {}) {
     }
     if (best) plan[slot.id] = best;
   }
+  plan = completeWeek(plan, free, ctx);
   let score = planScore(plan, ctx);
   for (let pass = 0; pass < passes; pass += 1) {
     let improved = false;

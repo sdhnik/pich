@@ -1,7 +1,7 @@
 {
   "name": "recipes",
   "private": true,
-  "version": "0.23.0",
+  "version": "0.24.0",
   "type": "module",
   "description": "Книга рецептів — покрокове готування на планшеті",
   "engines": {

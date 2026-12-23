@@ -21,7 +21,7 @@ import { Library } from './Library.jsx';
 import { Plan } from './Plan.jsx';
 import { makeContext, generateWeek, alternatives as altOf, planSummary, slotsToRebuild, rebuildWeek, homeSwaps, dishNeeds } from '../core/generator.js';
 import { availableAt, missingOf, fromHome, allAtHome } from '../core/fromHome.js';
-import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, lastBought, habitWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses } from '../core/plan.js';
+import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, habitWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses } from '../core/plan.js';
 import { dietOf, dayBudget, weekPortions, scaleDish } from '../core/portions.js';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
@@ -34,7 +34,7 @@ import { CaloriesModal } from './CaloriesModal.jsx';
 import { dishNutrition } from '../core/nutrition.js';
 import { importDishes } from '../core/markdown.js';
 import { AlarmBanner, Notice } from './components.jsx';
-import { homeAndFrozen } from '../core/autoWeek.js';
+import { weekContext, withQueuedCooking } from '../core/autoWeek.js';
 
 const AUTH = 'Вхід у Google минув';
 
@@ -283,11 +283,7 @@ export function App() {
   }, [cards, rows]);
   const today = todayISO(new Date(now));
   // Списання приготованого (з 11 грудня): залишок товарів страв = куплене − приготоване, як у Коморі.
-  const cookRows = useMemo(() => {
-    if (!rows) return [];
-    const seen = new Set((rows.cooklog || []).map((r) => String(r.id || '')));
-    return [...(rows.cooklog || []), ...pending('cooklog').filter((r) => !seen.has(String(r.id)))];
-  }, [rows, visible]);
+  const cookRows = useMemo(() => (rows ? withQueuedCooking(rows.cooklog || [], pending('cooklog')) : []), [rows, visible]);
   const freezerRows = useMemo(() => (rows ? mergeById(rows.freezer || [], pending('freezer')) : []), [rows, visible]);
   const stockOpts = useMemo(() => (view ? { cooklog: cookRows, freezer: freezerRows, inRecipes: inRecipesOf(view.recipes || [], view.ingredients || []) } : {}), [view, cookRows, freezerRows]);
   const maybeOut = useMemo(() => (rows && !rows.demo ? outOfStock(rows.products, rows.events, today, stockOpts) : new Set()), [rows, today, stockOpts]);
@@ -351,15 +347,12 @@ export function App() {
 
   const ctxFor = (weekStart, seed = 0) => {
     const products = rows.demo ? [] : rows.products || [];
-    const shop = weekStart > today ? addDays(weekStart, -1) : today; // запаси на день закупів (або на сьогодні)
-    return makeContext({
-      weekStart, dishes: cards, recipes: view.recipes || [], products,
-      // Запас на день закупів — уже без страв плану, які ще приготуємо до нього; заморожене окремо.
-      ...homeAndFrozen(products, stockState(products, rows.events || [], shop, { ...stockOpts, planned: plannedUses(planIdx, cards, productsById, today, shop, cookRows) })),
-      bought: lastBought(rows.events || []), cooklog: rows.cooklog || [], seed,
+    return weekContext({
+      weekStart, today, cards, recipes: view.recipes || [], ingredients: view.ingredients || [], products, events: rows.events || [],
+      planIdx, cooklog: cookRows, freezer: freezerRows, seed,
     });
   };
-  const genCtx = useMemo(() => (view && screen === 'week' ? ctxFor(shown, draft?.seed || 0) : null), [view, cards, shown, today, screen, draft?.seed]);
+  const genCtx = useMemo(() => (view && screen === 'week' ? ctxFor(shown, draft?.seed || 0) : null), [view, cards, shown, today, screen, draft?.seed, planIdx, cookRows, freezerRows]);
 
   // План наступного тижня без закупів для Комори (підтверджений до Печі 0.10) або із закупами без need
   // (до 0.10.2): дораховуємо раз, самі.
