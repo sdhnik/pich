@@ -5,6 +5,8 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
 import { fakeGoogle } from './fakeGoogle.js';
 import { seedRows } from '../src/core/seed.js';
+import { sheetsApi } from 'hospoda-core';
+import { shopDateRow, shopSettings } from 'hospoda-core/shopping';
 import { PICH_TABS } from '../src/hospoda.js';
 import { main, errorLine, SafeError } from '../scripts/auto-menu.js';
 
@@ -42,9 +44,9 @@ const fetchFn = (url, opts) => (String(url).startsWith('https://oauth2.googleapi
   ? Promise.resolve({ ok: true, status: 200, json: async () => ({ access_token: 't1' }) })
   : g.fetch(url, opts));
 
-async function run(extraEnv = {}) {
+async function run(extraEnv = {}, { now = NOW, fetch = fetchFn } = {}) {
   const lines = [];
-  await main({ env: { GOOGLE_SERVICE_ACCOUNT_KEY: KEY, HOSPODA_SHEET_ID: sheetId, ...extraEnv }, fetchFn, now: NOW, log: (s) => lines.push(String(s)) });
+  await main({ env: { GOOGLE_SERVICE_ACCOUNT_KEY: KEY, HOSPODA_SHEET_ID: sheetId, ...extraEnv }, fetchFn: fetch, now, log: (s) => lines.push(String(s)) });
   return lines.join('\n');
 }
 
@@ -64,23 +66,70 @@ describe('auto-menu: журнал без приватних даних', () => {
     expect(log).toMatch(/Таблиця прочитана: 14 страв, 2 товарів/);
     expect(log).toMatch(/складено \d+ прийомів їжі \(\d+ різних страв\), закупів для Комори: \d+/);
     expect(log).toMatch(/нічого не записано/);
+    expect(log).toMatch(/Плановий день меню .*: 2026-12-12, від 9:00 за Кіпром\. Запуск за розкладом зараз склав би меню/);
+    expect(await run({ DRY_RUN: '1' }, { now: new Date('2026-12-11T10:00:00Z') })).toMatch(/2026-12-12.*нічого не робив би — ще не час/);
     expectNoPrivate(log);
     expect(g.table(sheetId, 'mealPlan')).toHaveLength(0);
   });
 
+  it('до 9:00 за Кіпром і раніше, ніж за день до закупів, нічого не пише', async () => {
+    expect(await run({ SCHEDULED: '1' }, { now: new Date('2026-12-12T06:30:00Z') })).toMatch(/ще не час/);
+    expect(await run({ SCHEDULED: '1' }, { now: new Date('2026-12-12T03:30:00Z') })).toMatch(/Ще немає 6:00/);
+    expect(await run({ SCHEDULED: '1' }, { now: new Date('2026-12-11T10:00:00Z') })).toMatch(/ще не час/);
+    expect(g.table(sheetId, 'mealPlan')).toHaveLength(0);
+  });
+
+  it('запис обірвався між вкладками: наступний запуск дописує решту без дублікатів', async () => {
+    const broken = (url, opts) => (opts?.method === 'POST' && /mealPlan/.test(decodeURIComponent(String(url)))
+      ? Promise.resolve({ ok: false, status: 503, json: async () => ({}), text: async () => '' }) : fetchFn(url, opts));
+    await expect(run({ SCHEDULED: '1' }, { fetch: broken })).rejects.toThrow();
+    expect(g.table(sheetId, 'mealPlan')).toHaveLength(0);
+    const first = g.table(sheetId, 'buyRequests').map((r) => [r.id, r.qty]);
+    expect(first.length).toBeGreaterThan(0);
+    await run({ SCHEDULED: '1' });
+    expect(g.table(sheetId, 'buyRequests').map((r) => [r.id, r.qty])).toEqual(first);
+    const ids = g.table(sheetId, 'mealPlan').map((r) => r.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    g.table(sheetId, 'mealPlan').forEach((r) => { expect(r.recipeId).toBeTruthy(); });
+  });
+
   it('запис: план і закупи потрапляють у таблицю, у журналі лише кількість рядків', async () => {
-    const log = await run({ SCHEDULED: '1' });
+    const log = await run({ SCHEDULED: '1' }, { now: new Date('2026-12-19T10:00:00Z') });
     expect(log).toMatch(/Записано: план \d+ рядків, закупи \d+ рядків/);
     expectNoPrivate(log);
     const plan = g.table(sheetId, 'mealPlan');
     expect(plan.length).toBeGreaterThan(0);
-    expect(plan.every((m) => m.date >= '2026-12-14' && m.date <= '2026-12-20')).toBe(true);
+    expect(plan.every((m) => m.date >= '2026-12-14' && m.date <= '2026-12-27')).toBe(true);
   });
 
   it('повторний запуск бачить готовий план і нічого не робить', async () => {
-    const log = await run({ SCHEDULED: '1' });
+    const log = await run({ SCHEDULED: '1' }, { now: new Date('2026-12-20T10:00:00Z') });
     expect(log).toMatch(/нічого не роблю — план на цей тиждень уже є/);
     expectNoPrivate(log);
+  });
+});
+
+describe('auto-menu: щогодинні запуски', () => {
+  const W = '2027-01-04';
+  const setShop = async (date) => {
+    const api = sheetsApi('t1', g.fetch);
+    const { settings } = await api.read(sheetId, ['settings']);
+    const row = shopDateRow(W, date, shopSettings([]), '2026-12-30T08:00:00.000Z');
+    const ex = settings.rows.find((r) => r.id === row.id);
+    if (ex) await api.update(sheetId, 'settings', settings.header, [{ row: ex._row, obj: { ...ex, ...row } }]);
+    else await api.append(sheetId, 'settings', settings.header, [row]);
+  };
+  const week = () => g.table(sheetId, 'mealPlan').filter((r) => r.date >= W);
+
+  it('закупи перенесли на сьогодні: меню складає найближчий запуск, наступні його не чіпають', async () => {
+    const at = (h) => ({ now: new Date(`2026-12-31T${h}:17:00Z`) }); // четвер
+    expect(await run({ SCHEDULED: '1' }, at('11'))).toMatch(/ще не час/);
+    await setShop('2026-12-31');
+    expect(await run({ SCHEDULED: '1' }, at('12'))).toMatch(/Записано/);
+    const made = JSON.stringify([week(), g.table(sheetId, 'buyRequests')]);
+    expect(week().length).toBeGreaterThan(0);
+    for (const h of ['13', '14', '15']) expect(await run({ SCHEDULED: '1' }, at(h))).toMatch(/план на цей тиждень уже є/);
+    expect(JSON.stringify([week(), g.table(sheetId, 'buyRequests')])).toBe(made);
   });
 });
 

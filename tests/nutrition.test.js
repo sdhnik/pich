@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { ingredientGrams, dishNutrition, kcalLabel } from '../src/core/nutrition.js';
+import { ingredientGrams } from 'hospoda-core/portions';
+import { dishNutrition, kcalLabel } from '../src/core/nutrition.js';
 import { buildLibrary } from '../src/core/recipes.js';
 import { seedRows } from '../src/core/seed.js';
 import * as S from '../src/core/session.js';

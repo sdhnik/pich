@@ -8,7 +8,7 @@
 //   HOSPODA_SHEET_ID — id таблиці (необов'язково; інакше шукаємо таблицю «Господа», до якої дали доступ)
 //   DRY_RUN=1 — лише показати меню й закупи, нічого не писати
 //   FORCE=1 — складати, навіть якщо «Складати меню автоматично» вимкнено
-//   SCHEDULED=1 — запуск за розкладом: працюємо лише від 9:00 за місцевим часом (TZ=Asia/Nicosia)
+//   SCHEDULED=1 — запуск за розкладом: працюємо лише від 6:00 за Кіпром, а планове меню — від 9:00 (src/core/shop.js, menuDue)
 //
 // Приватність (FAM-097, PK-03): репозиторій публічний, журнал запуску бачать усі. Тому в журнал ідуть лише
 // службові статуси й лічильники: без назв страв і товарів, кількостей, порцій, залишків і текстів відповідей Google.
@@ -21,6 +21,7 @@ import { pullRecipes } from '../src/sync.js';
 import { autoWeek } from '../src/core/autoWeek.js';
 import { todayISO } from '../src/core/stock.js';
 import { weekLabel } from '../src/core/plan.js';
+import { MENU_FROM, MENU_HOUR, cyprusHour, menuDay, shopOf } from '../src/core/shop.js';
 
 const SCOPES = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive.metadata.readonly'];
 const env = process.env;
@@ -127,8 +128,9 @@ export async function main({ env = process.env, fetchFn = globalThis.fetch, now 
 
   const today = todayISO(now);
   log(`Сьогодні ${today}, ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} (${Intl.DateTimeFormat().resolvedOptions().timeZone}).`);
-  // Розклад стоїть на 6:00 і 7:00 UTC, бо Кіпр то +2, то +3: працює той запуск, що вже після 9:00.
-  if (on(env.SCHEDULED) && now.getHours() < 9) { log('Ще немає 9:00 за Кіпром — працює наступний запуск.'); return; }
+  const hour = cyprusHour(now);
+  // GitHub може запустити завдання із запізненням на години: уночі нічого не читаємо й не пишемо.
+  if (on(env.SCHEDULED) && hour < MENU_FROM) { log('Ще немає 6:00 за Кіпром — працює ранковий запуск.'); return; }
 
   const token = await serviceToken(key, fetchFn);
   const sheetId = env.HOSPODA_SHEET_ID || (await findSheet(token, fetchFn, log));
@@ -137,9 +139,13 @@ export async function main({ env = process.env, fetchFn = globalThis.fetch, now 
   const rows = await pullRecipes(h);
   log(`Таблиця прочитана: ${rows.recipes.length} страв, ${rows.products.length} товарів.`);
   const mode = String((rows.settings || []).find((x) => String(x.id) === 'generatorMode')?.value || 'manual');
-  log(`«Складати меню автоматично» в Печі: ${mode === 'auto' ? 'увімкнено' : 'вимкнено — у суботу меню не складатиметься'}.`);
+  log(`«Складати меню автоматично» в Печі: ${mode === 'auto' ? 'увімкнено' : 'вимкнено — меню саме не складатиметься'}.`);
 
-  const r = autoWeek(rows, today, { force: on(env.FORCE) || on(env.DRY_RUN), now: now.toISOString() });
+  const r = autoWeek(rows, today, { force: on(env.FORCE) || on(env.DRY_RUN), hour, now: now.toISOString() });
+  if (on(env.DRY_RUN)) {
+    const own = autoWeek(rows, today, { hour, now: now.toISOString() });
+    log(`Плановий день меню ${weekLabel(r.week)}: ${menuDay(r.week, shopOf(rows.settings))}, від ${MENU_HOUR}:00 за Кіпром. Запуск за розкладом зараз ${own.skip ? `нічого не робив би — ${own.skip}` : 'склав би меню'}.`);
+  }
   if (r.skip) { log(`Тиждень ${weekLabel(r.week)}: нічого не роблю — ${r.skip}.`); return; }
 
   // Лише лічильники: що саме в меню й закупах — у Печі й Коморі, не в публічному журналі.
@@ -157,8 +163,10 @@ export async function main({ env = process.env, fetchFn = globalThis.fetch, now 
   // Поки складали, план міг з'явитися з планшета — перевіряємо ще раз перед записом.
   const again = autoWeek(await pullRecipes(h), today, { force: true });
   if (again.skip) { log(`Не записую: ${again.skip}.`); return; }
-  const n1 = await upsertRows(api, sheetId, 'mealPlan', r.mealPlan);
+  // Закупи — перші: план у таблиці означає «тиждень готовий», тож якщо запис обірветься між вкладками,
+  // наступний запуск складе те саме меню ще раз і допише решту (рядки за id, без дублікатів).
   const n2 = await upsertRows(api, sheetId, 'buyRequests', r.buyRequests);
+  const n1 = await upsertRows(api, sheetId, 'mealPlan', r.mealPlan);
   log(`Записано: план ${n1} рядків, закупи ${n2} рядків. Комора й Піч візьмуть їх при наступній синхронізації.`);
 }
 

@@ -1,4 +1,4 @@
-import { portionLabel } from '../core/portions.js';
+import { portionLabel, quantityOf } from '../core/portions.js';
 import { useState } from 'preact/hooks';
 import * as S from '../core/session.js';
 import { Dish, Item, Ico, ExitDialog, useLongPress } from './components.jsx';
@@ -19,7 +19,7 @@ function ProductCard({ s, di, x, maybeOut, onToggle, onMissing }) {
   const miss = S.isMissing(s, di, x.key);
   const st = status(s, di, x, maybeOut);
   return (
-    <button class={`pcard ${done ? 'done' : ''} ${miss ? 'missing' : ''} ${st?.cls === 'maybe' ? 'maybe' : ''}`} aria-pressed={done} aria-label={`${x.name}, ${x.qty}${st ? `. ${st.text}` : ''}`} {...press}>
+    <button class={`pcard ${done ? 'done' : ''} ${miss ? 'missing' : ''} ${st?.cls === 'maybe' ? 'maybe' : ''}`} aria-pressed={done} aria-label={`${x.name}, ${quantityOf(x)}${st ? `. ${st.text}` : ''}`} {...press}>
       <span class="pcard-ico">
         <Item icon={x.icon} size={76} img={56} class="square" />
         {done && <i class="tick"><Ico name="check" size={15} color="#FFFFFF" width={3.2} /></i>}
@@ -27,8 +27,9 @@ function ProductCard({ s, di, x, maybeOut, onToggle, onMissing }) {
       </span>
       <span class="pcard-text">
         <span class="pcard-name">{x.name}</span>
-        {x.qty && <span class="pcard-qty">{x.qty}</span>}
+        {quantityOf(x) && <span class="pcard-qty">{quantityOf(x)}</span>}
         {x.sub && <small class="pcard-sub">{x.sub}</small>}
+        {x.check && !st && <small class="pcard-sub fresh">Перевір свіжість</small>}
         {st && <span class={`pcard-status ${st.cls}`}>{st.cls === 'maybe' && <Ico name="warn" size={15} color="#8A5A00" width={2.4} />}{st.text}</span>}
       </span>
     </button>
@@ -43,7 +44,7 @@ function SmallChip({ s, di, x, onToggle, onMissing }) {
     <button class={`chip ${done ? 'done' : ''} ${miss ? 'missing' : ''}`} aria-pressed={done} aria-label={`${x.name}${miss ? ', немає вдома' : ''}`} {...press}>
       {done && <Ico name="check" size={16} color="#3FA374" width={3.2} />}
       {miss && <Ico name="close" size={16} color="#8A5A00" width={3.2} />}
-      {x.name} {x.qty && <b>{x.qty}</b>}
+      {x.name} {quantityOf(x) && <b>{quantityOf(x)}</b>}{x.check && !done && !miss && <small class="chip-fresh">Перевір свіжість</small>}
     </button>
   );
 }

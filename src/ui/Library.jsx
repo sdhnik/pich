@@ -203,14 +203,14 @@ export function Library({ notice, onNoticeClose, fridge, onFridge, onUndoSwap, f
 
         {!demo && fridge?.freeze.map((f) => (
           <div class="note-card" key={f.key}>
-            <span><b>Заморозь {f.exp === todayIso() ? 'сьогодні' : 'до завтра'}:</b> {f.name}, {f.grams} г. До кінця терміну його не приготуємо, а заморожене я поставлю в план першим.</span>
+            <span><b>Заморозь {f.exp === todayIso() ? 'сьогодні' : 'до завтра'}:</b> {f.name}, {Math.round(f.grams)} г. До кінця терміну його не приготуємо, а заморожене я поставлю в план першим.</span>
             <button class="btn soft small" onClick={() => onFridge(f, true)}>Заморозив</button>
             <button class="btn soft small" onClick={() => onFridge(f)}>Ні</button>
           </div>
         ))}
         {!demo && fridge?.thaw.map((f) => (
           <div class="note-card" key={f.key}>
-            <span><b>Дістань з морозилки на завтра:</b> {f.name}, {f.grams} г</span>
+            <span><b>Дістань з морозилки на завтра:</b> {f.name}, {Math.round(f.grams)} г{f.since ? `, у морозилці з ${f.since.slice(8)}.${f.since.slice(5, 7)}` : ''}</span>
             <button class="btn soft small" onClick={() => onFridge(f)}>Добре</button>
             <button class="btn soft small" onClick={() => onFridge(f, 'gone')}>Його там немає</button>
           </div>

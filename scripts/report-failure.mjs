@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * FAM-041: report auto-menu failure as a single open GitHub Issue labelled
- * `auto-menu-failure` (create label/issue if missing; otherwise append a comment).
+ * `auto-menu-failure` (create label/issue if missing; otherwise append a comment, at most one in QUIET_HOURS).
  *
  * Text is a fixed template: workflow name, event type, run URL, timestamp only.
  * Never include logs, error messages, menus, stock, health data, sheet names or credentials.
@@ -15,6 +15,9 @@ import { pathToFileURL } from 'node:url';
 export const FAILURE_LABEL = 'auto-menu-failure';
 
 const FIELD_MAX = 200;
+
+/** Hourly runs: comment on an open issue at most once in this many hours. */
+export const QUIET_HOURS = 20;
 
 /** Flatten a template field to one line: control chars → space, then cap length. */
 export function flattenField(value, max = FIELD_MAX) {
@@ -80,7 +83,7 @@ export async function reportFailure({ run, env = process.env, now = () => new Da
     '--repo', repo,
     '--label', FAILURE_LABEL,
     '--state', 'open',
-    '--json', 'number',
+    '--json', 'number,updatedAt',
     '--limit', '5',
   ]);
   const issues = JSON.parse(listed.stdout || '[]');
@@ -104,6 +107,8 @@ export async function reportFailure({ run, env = process.env, now = () => new Da
     console.error(`more than one open issue exists: ${sorted.join(' ')}`);
   }
   const number = sorted[0];
+  const touched = Date.parse(issues.find((i) => Number(i.number) === number)?.updatedAt ?? '');
+  if (now().getTime() - touched < QUIET_HOURS * 3600000) return { action: 'quiet', number, body };
   run(['gh', 'issue', 'comment', String(number), '--repo', repo, '--body', body]);
   return { action: 'commented', number, body };
 }

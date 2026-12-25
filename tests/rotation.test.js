@@ -84,14 +84,14 @@ describe('повтори сусідніх тижнів', () => {
     expect(idsOf(next).filter((id) => /^bf[2-5]$/.test(id))).toEqual([]);
   });
 
-  it('повтор сусіднього тижня кращий за зіпсований продукт', () => {
+  it('повтор сусіднього тижня можливий, а страва без придатного продукту — ні', () => {
     const lib = library({ breakfast: 2 });
     lib.products = lib.products.map((p) => (p.id === 'p-bf2' ? { ...p, packType: 'package', packSize: 200, shelfLifeDays: 2, storage: 'fridge' } : p));
     // Удома 50 г свіжого bf2 (до середи), треба 100 г: решту купували б, і до середи вона зіпсувалася б.
     const ctx = ctxOf(lib, { plan: planIndex([{ ...weekRows(PREV)[0], recipeId: 'bf1' }]), home: new Map([['p-bf2', 50]]), bought: new Map([['p-bf2', '2026-12-21']]) });
     const wed = `${addDays(WEEK, 2)}/breakfast`;
     expect(planProducts({ [wed]: 'bf2/' }, ctx).get('p-bf2').spoiledUses).toBe(1);
-    expect(alternatives({}, wed, ctx, 2).map((a) => a.key)).toEqual(['bf1/', 'bf2/']);
+    expect(alternatives({}, wed, ctx, 2).map((a) => a.key)).toEqual(['bf1/']);
   });
 
   it('після закупів повтор кращий за страву, для якої в магазині не було продукту', () => {

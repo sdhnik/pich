@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stockUnits, inRecipesOf, deductMode } from '../src/core/stock.js';
+import { stockState, inRecipesOf, deductMode } from '../src/core/stock.js';
 import { plannedUses, planIndex } from '../src/core/plan.js';
 
 // Списання приготованого: Піч рахує залишок так само, як Комора 0.25.
@@ -22,10 +22,10 @@ describe('Піч: списання', () => {
   });
   it('приготоване зменшує залишок, а товар страв не тане', () => {
     const cooklog = [{ id: 'c1', at: '2026-12-14T08:00:00', recipeId: 'tab', used: 'bulgur=80' }];
-    const st = stockUnits(products, events, '2026-12-25', { cooklog, inRecipes });
-    expect(st.get('bulgur')).toBeCloseTo(420);
-    const legacy = stockUnits(products, events, '2026-12-25');
-    expect(legacy.get('bulgur')).toBeLessThan(420);
+    const st = stockState(products, events, '2026-12-25', { cooklog, inRecipes });
+    expect(st.get('bulgur').stock).toBeCloseTo(420);
+    const legacy = stockState(products, events, '2026-12-25');
+    expect(legacy.get('bulgur').stock).toBeLessThan(420);
   });
   it('страви плану до дня закупів віднімаються', () => {
     const cards = [{ key: 'tab/', recipeId: 'tab', stages: [], ingredients: [{ name: 'Булгур', productId: 'bulgur', grams: 100, qty: '100 г' }], steps: [] }];
@@ -38,7 +38,7 @@ describe('Піч: списання', () => {
     const cooklog = [{ id: 'c1', at: '2026-12-15T08:00:00', recipeId: 'tab', used: 'bulgur=100' }];
     const planned = plannedUses(idx, cards, byId, '2026-12-15', '2026-12-20', cooklog);
     expect(planned.map((x) => x.date)).toEqual(['2026-12-17']); // 15-те приготовано, 22-ге після закупів
-    const st = stockUnits(products, events, '2026-12-20', { cooklog, inRecipes, planned });
-    expect(st.get('bulgur')).toBeCloseTo(300);
+    const st = stockState(products, events, '2026-12-20', { cooklog, inRecipes, planned });
+    expect(st.get('bulgur').stock).toBeCloseTo(300);
   });
 });

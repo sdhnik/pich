@@ -19,9 +19,10 @@ import { startAlarm, stopAlarm } from '../alarm.js';
 import { keepAwake } from '../wakelock.js';
 import { Library } from './Library.jsx';
 import { Plan } from './Plan.jsx';
-import { makeContext, generateWeek, alternatives as altOf, planSummary, slotsToRebuild, rebuildWeek, homeSwaps, dishNeeds } from '../core/generator.js';
+import { generateWeek, planSummary, slotsToRebuild, rebuildWeek, homeSwaps } from '../core/generator.js';
+import { dishUses } from 'hospoda-core/portions';
 import { availableAt, missingOf, fromHome, allAtHome } from '../core/fromHome.js';
-import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, habitWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses } from '../core/plan.js';
+import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, habitWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses, planRisks, riskText, dayLabel } from '../core/plan.js';
 import { dietOf, dayBudget, weekPortions, scaleDish } from '../core/portions.js';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
@@ -34,7 +35,9 @@ import { CaloriesModal } from './CaloriesModal.jsx';
 import { dishNutrition } from '../core/nutrition.js';
 import { importDishes } from '../core/markdown.js';
 import { AlarmBanner, Notice } from './components.jsx';
-import { weekContext, withQueuedCooking } from '../core/autoWeek.js';
+import { weekContext, weekSeed, generateOther, withQueuedCooking, swapOptions } from '../core/autoWeek.js';
+import { shopOf, shopDates, menuDue, menuWeek, shopChoice, cyprusHour } from '../core/shop.js';
+import { shopDateRow } from 'hospoda-core/shopping';
 
 const AUTH = 'Вхід у Google минув';
 
@@ -300,6 +303,9 @@ export function App() {
     ?? (rows?.settings || []).find((x) => String(x.id) === id)?.value ?? def;
   const portionsOn = String(settingOf('portionsMode', 'goal') || 'goal') !== 'off';
   const productsById = useMemo(() => new Map((rows && !rows.demo ? rows.products || [] : []).map((p) => [String(p.id), p])), [rows]);
+  // Дата закупів: звичний день і разові зміни — спільні з Коморою (вкладка settings).
+  const shop = shopOf(rows?.settings || [], pending('setting'));
+  const shopKey = JSON.stringify([shop.day, [...shop.dates]]);
   const diet = useMemo(() => (rows && !rows.demo ? dietOf(rows) : null), [rows]);
   const dishByKey = useMemo(() => new Map(cards.map((c) => [c.key, c])), [cards]);
   /** Множники порцій плану: Map slotId → p (вимкнено чи цілі немає — порожня, усе ×1). */
@@ -313,7 +319,8 @@ export function App() {
     for (const [id, key] of Object.entries(plan)) { const p = ps.get(id); if (p && p !== 1) byKey.set(key, p); }
     return byKey;
   }, [planIdx, today, cards, diet, portionsOn, productsById]);
-  const libCards = useMemo(() => (todayPortions.size ? cards.map((c) => (todayPortions.has(c.key) ? scaleDish(c, todayPortions.get(c.key)) : c)) : cards), [cards, todayPortions]);
+  // Решта страв — як у рецепті, з тим самим показом кількостей.
+  const libCards = useMemo(() => cards.map((c) => scaleDish(c, todayPortions.get(c.key) || 1, productsById)), [cards, todayPortions, productsById]);
   const todayPlan = useMemo(() => planToday(planIdx, today, libCards), [planIdx, today, libCards]);
   const weeks = [
     { weekStart: thisWeek, title: 'Цей тиждень', label: weekLabel(thisWeek) },
@@ -349,10 +356,14 @@ export function App() {
     const products = rows.demo ? [] : rows.products || [];
     return weekContext({
       weekStart, today, cards, recipes: view.recipes || [], ingredients: view.ingredients || [], products, events: rows.events || [],
-      planIdx, cooklog: cookRows, freezer: freezerRows, seed,
+      planIdx, cooklog: cookRows, freezer: freezerRows, seed, diet: portionsOn ? diet : null, ...shopDates(weekStart, shop),
     });
   };
-  const genCtx = useMemo(() => (view && screen === 'week' ? ctxFor(shown, draft?.seed || 0) : null), [view, cards, shown, today, screen, draft?.seed, planIdx, cookRows, freezerRows]);
+  const swapsFor = (plan, slotId, ctx, n) => swapOptions(plan, slotId, ctx, {
+    today, cards, recipes: view.recipes || [], ingredients: view.ingredients || [], products: rows.demo ? [] : rows.products || [], events: rows.events || [],
+    planIdx, cooklog: cookRows, freezer: freezerRows,
+  }, n).map((a) => ({ ...a, missing: a.missing.map((pid) => productsById.get(pid)?.name || pid) }));
+  const genCtx = useMemo(() => (view && screen === 'week' ? ctxFor(shown, draft?.seed || 0) : null), [view, cards, shown, today, screen, draft?.seed, shopKey, planIdx, cookRows, freezerRows, diet, portionsOn]);
 
   // План наступного тижня без закупів для Комори (підтверджений до Печі 0.10) або із закупами без need
   // (до 0.10.2): дораховуємо раз, самі.
@@ -444,7 +455,7 @@ export function App() {
           const plan = weekFromIndex(planIdx, week, cards);
           if (!plan) { take(u.uses); continue; }
           const ctx = ctxFor(week);
-          const needsOf = (k) => { const c = dishByKey.get(k); return c ? dishNeeds(u.portion !== 1 ? scaleDish(c, u.portion) : c, productsById) : new Map(); };
+          const needsOf = (k) => { const c = dishByKey.get(k); return c ? dishUses(c.ingredients, u.portion, productsById) : new Map(); };
           // Заміна — лише страва, для якої вдома є все (12 грудня: невідомий залишок, як у картоплі, не пускає).
           const best = homeSwaps(plan.plan, u.id, ctx, (k) => { const n = needsOf(k); return n.size > 0 && allAtHome(n, avail); })[0];
           const names = short.map((pid) => productsById.get(pid)?.name || pid).join(', ');
@@ -483,27 +494,79 @@ export function App() {
     if (!homeList) return null;
     // Що вдома зараз: людина обирає замість запланованого, тож страви плану не віднімаємо.
     const avail = availableAt(homeList.st, today);
-    return fromHome(cards, avail, homeList.products, (c) => dishNeeds(c, productsById));
+    return fromHome(cards, avail, homeList.products, (c) => dishUses(c.ingredients, 1, productsById));
   };
 
-  // «Складати меню автоматично» (settings.generatorMode = auto): у суботу й неділю, якщо на наступний
+  // «Складати меню автоматично» (settings.generatorMode = auto): за день до закупів о 9:00, найпізніше в суботу, якщо на наступний
   // тиждень плану ще немає, Піч складає й підтверджує його сама — Комора одразу бачить закупи.
   const generatorMode = String((rows?.settings || []).find((x) => String(x.id) === 'generatorMode')?.value || 'manual');
   const pendingMode = pending('setting').filter((x) => x.id === 'generatorMode').pop()?.value;
   const autoMode = (pendingMode ?? generatorMode) === 'auto';
   const autoGen = useRef('');
+  const hour = cyprusHour(new Date(now));
+  // Без свіжої синхронізації планшет не складає: меню вже могло з'явитися в таблиці без нього.
+  const justSynced = () => Date.now() - Date.parse(sync.lastSync || 0) < 15 * 60000;
   useEffect(() => {
     if (!autoMode || !view || rows.demo || !account.sheetId || !synced.current) return;
-    const wd = new Date(`${today}T12:00:00Z`).getUTCDay();
-    const week = addWeek(thisWeek);
-    if (![6, 0].includes(wd) || autoGen.current === week || draft?.weekStart === week || weekFromIndex(planIdx, week, cards)) return;
+    const week = menuWeek(today, shop, (w) => !!weekFromIndex(planIdx, w, cards));
+    if (!menuDue(week, today, shop, hour) || !justSynced() || autoGen.current === week || draft?.weekStart === week || weekFromIndex(planIdx, week, cards)) return;
     autoGen.current = week;
-    const ctx = ctxFor(week, Date.now() % 100000 + 1);
+    const ctx = ctxFor(week, weekSeed(week));
     const { plan } = generateWeek(ctx);
     if (!Object.keys(plan).length) return;
     writePlan(rowsOf(week, plan, {}, cards), plan, week, ctx)
       .then(() => setNotice({ weekStart: week, text: `Меню на ${weekLabel(week)} складено автоматично. Закупи вже в Коморі.` }));
-  }, [autoMode, view, planIdx, cards, account.sheetId, sync.lastSync, today]);
+  }, [autoMode, view, planIdx, cards, account.sheetId, sync.lastSync, today, hour, shopKey]);
+
+  // Дату закупів підтвердженого тижня змінили (тут, у Коморі чи звичний день): меню лишається, перераховуються
+  // лише закупи — що й скільки купувати, залежить від дати. Раз на кожну дату (meta 'shopCounted').
+  const recounting = useRef(false);
+  useEffect(() => {
+    if (!view || rows.demo || !account.sheetId || !synced.current || recounting.current) return;
+    const week = addWeek(thisWeek);
+    const { shopDate, nextShop } = shopDates(week, shop);
+    const plan = weekFromIndex(planIdx, week, cards);
+    if (!plan || today > shopDate) return;
+    (async () => {
+      recounting.current = true;
+      try {
+        const key = `${week}|${shopDate}|${nextShop}`;
+        const usual = shopDates(week, shopOf());
+        const last = (await getMeta('shopCounted')) || `${week}|${usual.shopDate}|${usual.nextShop}`;
+        if (last === key) return;
+        const old = mergePlan(rows.buyRequests || [], pending('buy'));
+        const buys = requestsOf(week, plan.plan, { ...ctxFor(week), portions: portionsFor(plan.plan) }, { old, keepSince: true });
+        await setMeta('shopCounted', key);
+        await enqueue(buys.map((data) => ({ kind: 'buy', data })));
+        flush();
+        // Меню без згоди не міняємо, але про страви, до яких щось не доживе, кажемо одразу.
+        const risks = planRisks(plan.plan, planSummary(plan.plan, { ...ctxFor(week), portions: portionsFor(plan.plan) }), cards);
+        if (risks.length) await setNotice({ weekStart: week, text: `Закупи тепер ${dayLabel(shopDate)}. Не доживе продукт до страви ${riskText(risks[0], shopDate)}${risks.length > 1 ? ` І ще страв: ${risks.length - 1}.` : ''} Заміни — на «Тижні».` });
+      } finally { recounting.current = false; }
+    })();
+  }, [view, planIdx, cards, account.sheetId, sync.lastSync, today, shopKey]);
+
+  // Наступні закупи перенесли пізніше: недільна страва цього тижня могла чекати на свіже з них. Меню не міняємо,
+  // лише кажемо, чого бракуватиме. Раз на кожну дату (meta 'nextShopSeen').
+  useEffect(() => {
+    if (!view || rows.demo || !account.sheetId || !synced.current) return;
+    const plan = weekFromIndex(planIdx, thisWeek, cards);
+    if (!plan) return;
+    (async () => {
+      const { shopDate, nextShop } = shopDates(thisWeek, shop);
+      const seen = await getMeta('nextShopSeen');
+      if (seen === `${thisWeek}|${nextShop}`) return;
+      await setMeta('nextShopSeen', `${thisWeek}|${nextShop}`);
+      if (!seen?.startsWith(thisWeek) || seen > `${thisWeek}|${nextShop}`) return; // перша поява тижня або закупи раніше
+      const risks = planRisks(plan.plan, planSummary(plan.plan, { ...ctxFor(thisWeek), portions: portionsFor(plan.plan) }), cards).filter((x) => x.date >= today);
+      if (risks.length) await setNotice({ weekStart: thisWeek, text: `Наступні закупи тепер ${dayLabel(nextShop)}. Не доживе продукт до страви ${riskText(risks[0], shopDate)}${risks.length > 1 ? ` І ще страв: ${risks.length - 1}.` : ''} Заміни — на «Тижні».` });
+    })();
+  }, [view, planIdx, cards, account.sheetId, sync.lastSync, today, shopKey]);
+
+  async function setShopDate(week, date) {
+    await enqueue([{ kind: 'setting', data: shopDateRow(week, date, shop) }]);
+    flush();
+  }
 
   // Порції в mealPlan — як рахує Піч зараз: після нової цілі в Безміні (щопонеділка), заміни страви
   // чи перемикача. Минулі дні не чіпаються. Наступний тиждень до дня закупів — ще й закупи для Комори.
@@ -519,7 +582,7 @@ export function App() {
         && Math.abs(Number(planIdx.get(id)?.portion || 1) - (ps.get(id) ?? 1)) > 1e-6);
       if (!changed.length) continue;
       toWrite.push(...rowsOf(week, Object.fromEntries(changed.map((id) => [id, wk.plan[id]])), wk.locked, cards, ps));
-      if (today < addDays(week, -1)) {
+      if (today < shopDates(week, shop).shopDate) {
         buys.push(...requestsOf(week, wk.plan, { ...ctxFor(week), portions: ps }, { old: mergePlan(rows.buyRequests || [], pending('buy')) }));
       }
     }
@@ -553,7 +616,11 @@ export function App() {
       : fromDays ? { plan: fromDays, locked: {}, draft: false, fromDays: true } : null;
     if (!base) return null;
     const portions = portionsFor(base.plan);
-    return { ...base, portions, summary: planSummary(base.plan, { ...genCtx, portions }) };
+    const summary = planSummary(base.plan, { ...genCtx, portions });
+    // Поруч зі стравою, якій щось не доживе, — чи є чим її замінити.
+    const risks = planRisks(base.plan, summary, cards).filter((x) => !pastSlots(shown, today).includes(x.slotId))
+      .map((x) => ({ ...x, swap: swapsFor(base.plan, x.slotId, genCtx, 1).some((a) => !a.missing.length) }));
+    return { ...base, portions, summary, risks, shopDate: genCtx.shopDate };
   }, [genCtx, draft, confirmed, fromDays, shown, diet, portionsOn, productsById]);
   // Рядок «Під ціль Безміна: …» на «Тижні»: ккал на страви звичайного й важкого дня.
   const goal = useMemo(() => {
@@ -573,14 +640,15 @@ export function App() {
     setGenBusy(true);
     setTimeout(() => {
       try {
-        const seed = Date.now() % 100000 + 1;
-        const ctx = { ...genCtx, jitter: makeContext({ weekStart: shown, seed }).jitter };
+        // Перше меню тижня — те саме, що склало б автоменю; «Скласти ще раз» шукає інше.
+        const again = !!confirmed || draft?.weekStart === shown;
         const cur = planView || { plan: {}, locked: {} };
         const locked = {};
         for (const id of Object.keys(cur.locked || {})) if (cur.plan[id]) locked[id] = cur.plan[id];
         for (const id of past) if (cur.plan[id]) locked[id] = cur.plan[id]; // минуле не міняється
         const skip = [...past].filter((id) => !cur.plan[id]);
-        const { plan } = generateWeek(ctx, { locked, skip });
+        const { plan, seed } = again ? generateOther(genCtx, { locked, skip }, cur.plan, Date.now() % 100000 + 1)
+          : generateOther(genCtx, { locked, skip }, {}, weekSeed(shown), 1);
         setDraft({ weekStart: shown, plan, locked: Object.fromEntries(Object.keys(cur.locked || {}).filter((id) => cur.plan[id]).map((id) => [id, true])), seed });
       } finally { setGenBusy(false); }
     }, 30);
@@ -781,8 +849,9 @@ export function App() {
     body = (
       <Plan
         weeks={weeks} shown={shown} onShow={setShownWeek} view={planView} past={fixedSlots} today={today} cards={cards} busy={genBusy}
-        alternatives={(id) => (planView && genCtx ? altOf(planView.plan, id, genCtx) : [])}
+        alternatives={(id) => (planView && genCtx ? swapsFor(planView.plan, id, genCtx) : [])}
         onGenerate={generate} onConfirm={confirmPlan} onSaveDays={() => writePlan(rowsOf(shown, fromDays, {}, cards), fromDays)} onDiscard={() => setDraft(null)} onUseDays={!fromDays && habitual ? () => setDraft({ weekStart: shown, plan: habitual, locked: {}, seed: 0 }) : null} onSwap={swapDish} onLock={lockDish}
+        shop={rows?.demo ? null : shopChoice(shown, today, shop)} onShop={(date) => setShopDate(shown, date)}
         onBack={() => setScreen('library')}
         autoMode={autoMode} onAutoMode={setGeneratorMode} onReset={resetPlan}
         portions={planView?.portions} goal={goal} portionsOn={portionsOn} onPortions={rows?.demo ? null : setPortionsMode}

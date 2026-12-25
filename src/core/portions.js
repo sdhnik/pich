@@ -8,10 +8,12 @@
 // Масштабуються лише інгредієнти з грамами й без «фіксовано» (scalable):
 //  • більше — уся страва пропорційно, щонайбільше ×1,5;
 //  • менше — лише основа й жир (role base / fat), щонайменше ×0,6; білок і решта — як у рецепті.
-// Обидві страви дня отримують однаковий множник. Штучне (яйця, тортилья, ложки) округлюється до ½,
-// грами — до 5 г. Цілі в Безміні немає — порція ×1.
+// Обидві страви дня отримують однаковий множник. Грами рахує ядро (hospoda-core/portions) без округлення, одні
+// й ті самі для меню, закупів, списання й калорій; цілими лишаються яйця та інше неподільне. Округлення — лише
+// в тексті на екрані (scaleDish → show). Цілі в Безміні немає — порція ×1.
 
-import { ingredientGrams } from './nutrition.js';
+import { canScale, factorFor, ingredientGrams, isLowRole, parseQty, scaledGrams, showQty } from 'hospoda-core/portions';
+import { PERISHABLE_DAYS, mlPerGram } from 'hospoda-core/stock';
 import { STEP_TAG, findByName } from './recipes.js';
 
 export const PORTION = { max: 1.5, min: 0.6, step: 0.05, snackDefault: 300, snackDays: 14, loadBonus: 350 };
@@ -27,7 +29,6 @@ export function snackCodeKcal(code) {
 // Звичайний тиждень тренувань Безміна, поки його не змінено (DEFAULT_WEEK), 1 = понеділок.
 const DEFAULT_WEEK = { 1: 'easy', 2: 'rest', 3: 'hard', 4: 'rest', 5: 'hard', 6: 'easy', 7: 'rest' };
 const LOADS = ['rest', 'easy', 'hard'];
-const LOW_ROLES = new Set(['base', 'fat']);
 
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
 const num = (v) => { const s = str(v).replace(',', '.'); if (!s) return undefined; const n = Number(s); return Number.isFinite(n) ? n : undefined; };
@@ -99,18 +100,6 @@ export function dayBudget(diet, date, today) {
 
 /* ---------- Масштаб страви ---------- */
 
-const yes = (v) => v === true || ['true', '1', 'так'].includes(str(v).toLowerCase());
-const no = (v) => v === false || str(v).toLowerCase() === 'false';
-
-/** Чи масштабується інгредієнт: має грами й не «фіксовано». */
-export const canScale = (ing) => num(ing.grams) > 0 && !no(ing.scalable);
-/** Множник інгредієнта за порції p: більше — усе масштабоване, менше — лише основа й жир. */
-export function factorFor(ing, p) {
-  if (!canScale(ing) || p === 1) return 1;
-  if (p > 1) return p;
-  return LOW_ROLES.has(str(ing.role)) ? p : 1;
-}
-
 /**
  * Калорії страви за частинами: { fixed, low, up } — незмінне, основа й жир, решта масштабованого.
  * Необов'язкові продукти не рахуються (як у журналі за замовчуванням).
@@ -124,9 +113,9 @@ export function dishParts(dish, productsById) {
     if (k100 === undefined) continue;
     const { grams } = ingredientGrams(x, p);
     if (!(grams > 0)) continue;
-    const k = (k100 * grams) / 100;
+    const k = (k100 * grams * mlPerGram(p)) / 100;
     if (!canScale(x)) parts.fixed += k;
-    else if (LOW_ROLES.has(str(x.role))) parts.low += k;
+    else if (isLowRole(x)) parts.low += k;
     else parts.up += k;
   }
   return parts;
@@ -171,76 +160,65 @@ export function weekPortions(plan, dishes, products, diet, today) {
   return out;
 }
 
-/* ---------- Кількість тексту ---------- */
+/* ---------- Екран ---------- */
 
-const FR = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
-const WEIGHT = /^(г|гр|мл)(?![а-яіїєґ])/;
-const BIG = /^(кг|л)(?![а-яіїєґ])/;
+const OIL = /олі[яї]|\boil\b/i;
+/** Товар для показу: олію відміряють вагами, тож вона завжди в грамах, хоч у Коморі й у літрах. */
+const forShow = (ing, product) => (product && (OIL.test(`${ing.name} ${product.name}`)) ? { ...product, unit: 'g' } : product);
+/** У дужках — лише штуки: ложка чи жменя поруч із грамами заважає (на вагах видно грами). */
+const noSpoons = (t) => t.replace(/ \([^()]*(?:ст\.?\s*л|ч\.?\s*л|жмен)[^()]*\)$/, '');
+/** Хліб купують цілим і ріжуть самі: «2 скибки» — не міра, лишаються грами. */
+const isBread = (ing, product) => /^хліб/i.test(str(product?.name || ing.name));
+const noSlices = (t) => t.replace(/ \([^()]*скиб[^()]*\)$/, '');
 
-function parseAmount(s) {
-  const m = str(s).match(/^([~≈]\s*)?(\d+(?:[.,]\d+)?)?\s*([½¼¾⅓⅔])?(?!\s*[–—-]\s*\d)/);
-  if (!m || (!m[2] && !m[3])) return null;
-  const n = (m[2] ? Number(m[2].replace(',', '.')) : 0) + (m[3] ? FR[m[3]] : 0);
-  return { prefix: m[1] || '', n, rest: str(s).slice(m[0].length).trim() };
-}
-
-/** 1.5 → «1,5», 0.5 → «0,5», 2 → «2». */
-export function halves(n) {
-  const r = Math.round(n * 2) / 2;
-  return String(r).replace('.', ',');
-}
-// Неподільне: штуки, яйця, банки, скибки, зубчики — лише цілі (вирішено 9 грудня). Ложки й склянки — до 0,5.
-const WHOLE = /^(шт|яйц|банк|скибк|зуб|кубик|капсул|пакетик|пляшк|упаков|$)/;
-const comma = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
-const gramsRound = (g) => (g >= 30 ? Math.round(g / 5) * 5 : Math.max(1, Math.round(g)));
+/** Кількість інгредієнта за порції p для екрана: «173 г», «84 г (1,4 шт.)», «200 мл», «3 шт.»; qty — частина для кроку. */
+export const quantityText = (ing, p, product, qty = ing.qty) => {
+  if (!str(qty)) return '';
+  const t = noSpoons(showQty(ing, p, forShow(ing, product), qty));
+  return isBread(ing, product) ? noSlices(t) : t;
+};
 
 /**
- * Кількість «150 г», «3 шт.», «1 ч. л.» × f → { qty, f }: f — справжній множник після округлення
- * (штуки й ложки — до ½, грами — до 5 г). Незрозуміла кількість лишається як є.
+ * Страва з порцією p для екранів і готування: у продуктів точні grams (їх списують і з них рахують калорії)
+ * і show — текст кількості; у кроках show і кількості в тексті — за тим самим правилом. qty лишається рецептурною.
+ * products — Map id → рядок Комори (вага штуки, мілілітри); порція ×1 теж проходить тут, щоб показ був однаковий.
  */
-export function scaleQty(qty, f) {
-  if (f === 1) return { qty: str(qty), f: 1 };
-  const a = parseAmount(qty);
-  if (!a || !(a.n > 0)) return { qty: str(qty), f, raw: true };
-  let n;
-  let text;
-  if (WEIGHT.test(a.rest)) { n = gramsRound(a.n * f); text = String(n); } else if (BIG.test(a.rest)) { n = Math.round(a.n * f * 10) / 10; text = comma(n); } else if (WHOLE.test(a.rest) && Number.isInteger(a.n)) { n = Math.max(1, Math.round(a.n * f)); text = String(n); } else { n = Math.max(0.5, Math.round(a.n * f * 2) / 2); text = halves(n); }
-  return { qty: `${a.prefix}${text}${a.rest ? ` ${a.rest}` : ''}`, f: n / a.n };
-}
-
-/**
- * Страва з порцією p: інгредієнти й продукти кроків з перерахованою кількістю, поле portion.
- * Калорії (nutrition.js) і закупи (generator.js) рахуються з нових грамів.
- */
-export function scaleDish(dish, p) {
-  if (!dish || !(p > 0) || p === 1) return dish;
-  const factors = new Map();
+export function scaleDish(dish, p = 1, products = new Map()) {
+  if (!dish || dish.shown) return dish; // уже перераховано
+  const k = p > 0 ? p : 1;
+  const productOf = (x) => products.get(x.productId);
   const ingredients = dish.ingredients.map((x) => {
-    const f = factorFor(x, p);
-    if (f === 1) return x;
-    const s = scaleQty(x.qty, f);
-    const g = num(x.grams) * s.f;
-    factors.set(x.name.toLowerCase(), f);
-    // Кількість без числа («жменя») — грамами; примітка «~150 г» — нова вага.
-    const qty = s.raw ? `≈ ${gramsRound(g)} г` : s.qty;
-    const fix = (t) => str(t).replace(/~\s*\d+(?:[.,]\d+)?\s*г(?![а-яіїєґ])/, `~${gramsRound(g)} г`);
-    return { ...x, qty, note: fix(x.note), sub: fix(x.sub), grams: Math.round(g * 10) / 10, scaled: s.f };
+    const { grams } = scaledGrams(x, k, productOf(x));
+    const show = quantityText(x, k, productOf(x));
+    // Вага вже в кількості — у примітці «~150 г» зайва (і з порцією була б неправильна).
+    const weighed = /(^|\s)(<\s)?\d+ (г|мл)(\s|$)/.test(show);
+    const sub = weighed ? str(x.sub).replace(/~\s*\d+(?:[.,]\d+)?\s*г(?![а-яіїєґ])\s*/g, '').replace(/^[\s·,;]+|[\s·,;]+$/g, '') : x.sub;
+    return { ...x, sub, show, ...(canScale(x) ? { grams } : {}), ...(checkFresh(x, productOf(x)) ? { check: true } : {}) };
   });
-  const factorOf = (name) => { const x = findByName(dish.ingredients, name); return x ? factorFor(x, p) : 1; };
-  const steps = dish.steps.map((st) => {
-    const items = (st.items || []).map((it) => {
-      const f = factors.get(str(it.name).toLowerCase());
-      return f && it.qty ? { ...it, qty: scaleQty(it.qty, f).qty } : it;
-    });
-    // Кількості в тексті кроку з позначкою {Продукт=кількість} — за множником цього продукту.
-    const text = String(st.text ?? '').replace(STEP_TAG, (all, name, q) => {
-      const f = factorOf(name.trim());
-      return f === 1 ? all : `{${name}=${scaleQty(q.trim(), f).qty}}`;
-    });
-    return { ...st, items, text };
-  });
-  return { ...dish, ingredients, steps, portion: p };
+  const text = (name, qty) => {
+    const x = findByName(dish.ingredients, name);
+    // «{Вівсяні пластівці=250 мл} води»: рідина йде за множником продукту, але це не його вага.
+    return x ? quantityText(x, k, productOf(x), qty) : qty;
+  };
+  const steps = dish.steps.map((st) => ({
+    ...st,
+    items: (st.items || []).map((it) => (it.qty ? { ...it, show: text(it.name, it.qty) } : it)),
+    text: String(st.text ?? '').replace(STEP_TAG, (all, name, q) => `{${name}=${text(name.trim(), q.trim())}}`),
+  }));
+  return { ...dish, ingredients, steps, shown: true, ...(k !== 1 ? { portion: k } : {}) };
 }
+
+/**
+ * «Перевір свіжість»: швидкопсувне без грамів у рецепті (кріп, петрушка). Кількість невідома, тож ні запас, ні
+ * термін до цієї страви не порахувати; генератор її не блокує.
+ */
+export function checkFresh(ing, product) {
+  const shelf = num(product?.shelfLifeDays);
+  return shelf > 0 && shelf <= PERISHABLE_DAYS && str(product.storage) !== 'freezer' && !(ingredientGrams(ing, product).grams > 0);
+}
+
+/** Кількість продукту картки чи кроку: перерахована для екрана, а в початій до оновлення сесії — як у рецепті. */
+export const quantityOf = (x) => x.show ?? x.qty;
 
 /** «×1,2» для позначки на екрані. */
 export const portionLabel = (p) => `×${String(p).replace('.', ',')}`;

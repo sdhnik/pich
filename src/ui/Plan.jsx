@@ -1,27 +1,54 @@
 // Тиждень за генератором: скласти, переглянути, замінити й закріпити страви, підтвердити план.
 import { useState } from 'preact/hooks';
 import { weekSlots, fits } from '../core/generator.js';
-import { slotTitle } from '../core/plan.js';
+import { slotTitle, dayLabel, riskWhy } from '../core/plan.js';
 import { portionLabel } from '../core/portions.js';
 import { Dish, Ico } from './components.jsx';
 
 const DAY_FULL = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота'];
+const DAY_SHORT = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 const dayOf = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay();
 const dateShort = (iso) => `${Number(iso.slice(8, 10))}.${iso.slice(5, 7)}`;
 const kcal = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 /** goal — { none } або { other, hard }: ккал на страви дня (без перекусів), звичайний і важкий день. */
 const goalText = (g) => (g.none ? 'У Безміні ще немає цілі, тому порції як у рецептах.'
   : `Під ціль Безміна: ${kcal(g.other)} ккал на страви за день${g.hard && g.hard !== g.other ? `, у важкі дні ${kcal(g.hard)}` : ''}.`);
+const names = (list) => list.map((x) => x.name).join(', ');
 const gramsText = (list) => list.map((x) => `${x.name} ${x.grams} г`).join(', ');
+
+/** Дата закупів на цей тиждень: рядок, що розгортається у вибір дня. Спільна з Коморою. */
+function ShopDate({ trip, usual, options, today, onPick }) {
+  const [open, setOpen] = useState(false);
+  const label = (d) => `${DAY_SHORT[dayOf(d)]}, ${dateShort(d)}`;
+  return (
+    <div class="plan-shop">
+      <div class="plan-shop-row">
+        <span><b>Закупи: {label(trip)}</b><small>{trip === usual ? 'звичний день' : `лише цього разу, звичний день ${label(usual)}`}{trip < today ? ' · уже минули' : ''}</small></span>
+        <button class="btn soft" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Згорнути' : 'Змінити дату'}</button>
+      </div>
+      {open && (
+        <div class="plan-shop-days">
+          {options.map((d) => (
+            <button key={d} class={`btn ${d === trip ? 'accent' : 'soft'}`} aria-pressed={d === trip} onClick={() => { onPick(d); setOpen(false); }}>
+              {label(d)}{d === usual ? ' · звичний' : ''}
+            </button>
+          ))}
+        </div>
+      )}
+      {open && <small class="plan-hint">Меню не зміниться, Піч перерахує лише закупи.</small>}
+    </div>
+  );
+}
 
 /** Страва слоту: замінити (3 найкращі або будь-яка інша) і закріпити. */
 function SlotDialog({ slot, card, locked, alts, all, onSwap, onLock, onClose }) {
   const [more, setMore] = useState(false);
   const pick = (key) => { onSwap(slot.id, key); onClose(); };
-  const Card = ({ c }) => (
+  const Card = ({ c, missing = [] }) => (
     <button key={c.key} class="rcard" onClick={() => pick(c.key)}>
       <Dish dish={c} size={72} img={54} class="soft" />
       <span class="rcard-name">{c.name}</span>
+      {missing.length > 0 && <small class="rcard-miss">Перевір або докупи: {missing.join(', ')}</small>}
     </button>
   );
   return (
@@ -44,7 +71,7 @@ function SlotDialog({ slot, card, locked, alts, all, onSwap, onLock, onClose }) 
           {alts.length > 0 && (
             <section class="lib-section">
               <h3>Замінити на</h3>
-              <div class="lib-grid">{alts.map((c) => <Card key={c.key} c={c} />)}</div>
+              <div class="lib-grid">{alts.map(({ c, missing }) => <Card key={c.key} c={c} missing={missing} />)}</div>
             </section>
           )}
           {!more ? (
@@ -65,7 +92,7 @@ function SlotDialog({ slot, card, locked, alts, all, onSwap, onLock, onClose }) 
  * weeks — [{ weekStart, title, label }], shown — weekStart, view — { plan, locked, draft, summary } або null.
  * past — Set слотів, що вже не міняються.
  */
-export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onBack, autoMode, onAutoMode, onReset, onUseDays, portions = new Map(), goal = null, portionsOn = true, onPortions }) {
+export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alternatives, onGenerate, onConfirm, onSaveDays, onDiscard, onSwap, onLock, onBack, shop = null, onShop, autoMode, onAutoMode, onReset, onUseDays, portions = new Map(), goal = null, portionsOn = true, onPortions }) {
   const [slotOpen, setSlotOpen] = useState(null);
   const [resetAsk, setResetAsk] = useState(false);
   const byKey = new Map(cards.map((c) => [c.key, c]));
@@ -78,6 +105,9 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
   const plan = view?.plan || {};
   const locked = view?.locked || {};
   const open = slotOpen && slots.find((s) => s.id === slotOpen);
+  // Страви, до яких щось не доживе (наприклад, закупи перенесли): причина, заміна або попередня дата закупів.
+  const risks = view?.risks || [];
+  const canReturn = shop && shop.trip !== shop.usual && shop.usual >= today;
 
   return (
     <div class="screen week">
@@ -107,6 +137,8 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
             </div>
           </div>
         )}
+
+        {shop && <ShopDate {...shop} today={today} onPick={onShop} />}
 
         {(
           <div class="week-list">
@@ -144,7 +176,22 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
           <div class={`plan-foot ${view.draft ? 'draft' : ''}`}>
             {view.summary.waste.length > 0 && <p class="plan-waste"><b>Зайве:</b> {gramsText(view.summary.waste)}</p>}
             {view.summary.freeze.length > 0 && <p><b>У морозилку:</b> {gramsText(view.summary.freeze)}</p>}
-            {view.summary.waste.length === 0 && view.summary.freeze.length === 0 && <p>Усе куплене під план з'їдається вчасно.</p>}
+            {risks.length > 0 && (
+              <section class="plan-risky" aria-label="Продукти, що не доживуть до страви">
+                <p class="plan-waste"><b>Не доживе до своєї страви</b></p>
+                {risks.map((x) => (
+                  <div key={x.slotId} class="plan-risk">
+                    <span><b>{dayLabel(x.date)} · {x.dish}</b><small>{riskWhy(x, view.shopDate)}. {x.swap ? 'Заміни страву або докупи перед готуванням.' : 'Заміни з того, що є, немає: докупи перед готуванням.'}</small></span>
+                    {x.swap && <button class="btn soft" onClick={() => setSlotOpen(x.slotId)}>Замінити</button>}
+                  </div>
+                ))}
+                {canReturn && <button class="btn soft" onClick={() => onShop(shop.usual)}>Повернути закупи на {dayLabel(shop.usual)}</button>}
+              </section>
+            )}
+            {view.summary.later.length > 0 && <p><b>Купити {dateShort(view.summary.later[0].date)} на неділю:</b> {gramsText(view.summary.later)}</p>}
+            {view.summary.check.length > 0 && <p><b>Перевір свіжість:</b> {names(view.summary.check)}. Кількості в рецепті немає.</p>}
+            {view.summary.unknown.length > 0 && <p><b>Кількість невідома:</b> {names(view.summary.unknown)}. У картці Комори немає ваги штуки.</p>}
+            {view.summary.short.length === 0 && view.summary.waste.length === 0 && view.summary.freeze.length === 0 && <p>Усе куплене під план з'їдається вчасно.</p>}
             {goal && <p class="plan-goal">{goalText(goal)}</p>}
             <div class="dialog-row">
               {view.draft ? (
@@ -170,12 +217,12 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
               )}
             </div>
             {view.draft && <small class="plan-hint">Закріплені страви лишаються на місці, коли складаєте ще раз.</small>}
-            {resetAsk && <small class="plan-hint">План і закупи цього тижня зникнуть.{autoMode ? ' У суботу Піч складе новий сама.' : ''}</small>}
+            {resetAsk && <small class="plan-hint">План і закупи цього тижня зникнуть.{autoMode ? ' До закупів Піч складе новий сама.' : ''}</small>}
           </div>
         )}
 
         <button class="plan-auto" role="switch" aria-checked={!!autoMode} onClick={() => onAutoMode(!autoMode)}>
-          <span><b>Складати меню автоматично</b><small>Щосуботи о 9:00 меню наступного тижня складеться й підтвердиться само, навіть коли планшет вимкнений, а Комора отримає закупи. Змінити план можна будь-коли.</small></span>
+          <span><b>Складати меню автоматично</b><small>За день до закупів о 9:00, найпізніше в суботу, меню наступного тижня складеться й підтвердиться само, навіть коли планшет вимкнений, а Комора отримає закупи. Змінити план можна будь-коли.</small></span>
           <i class={`switch ${autoMode ? 'on' : ''}`} aria-hidden="true" />
         </button>
 
@@ -192,7 +239,7 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
           slot={open}
           card={byKey.get(plan[open.id])}
           locked={!!locked[open.id]}
-          alts={alternatives(open.id).map((a) => byKey.get(a.key)).filter(Boolean)}
+          alts={alternatives(open.id).map((a) => ({ c: byKey.get(a.key), missing: a.missing })).filter((a) => a.c)}
           all={cards.filter((c) => fits(c, open) && c.stages.length <= 1 && c.key !== plan[open.id])}
           onSwap={onSwap}
           onLock={onLock}

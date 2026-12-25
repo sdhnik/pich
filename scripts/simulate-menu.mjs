@@ -30,13 +30,14 @@ if (!arg.data || !arg.out || !arg.today) { console.error('Потрібні --dat
 
 const load = (name) => import(pathToFileURL(resolve(arg.code, 'src/core', name)).href);
 const G = await load('generator.js');
-const { autoWeek, homeAndFrozen } = await load('autoWeek.js');
-const { stockState, inRecipesOf, replay, parseProduct, cookByProduct, deductMode } = await load('stock.js');
-const { planIndex, plannedUses, lastBought, mondayOf } = await load('plan.js');
+const { autoWeek } = await load('autoWeek.js');
+const { stockState, inRecipesOf, deductMode } = await load('stock.js');
+const { PERISHABLE_DAYS, replay, parseProduct, cookUsage } = await import('hospoda-core/stock');
+const { dishUses, storeNumber } = await import('hospoda-core/portions');
+const { planIndex, plannedUses, mondayOf } = await load('plan.js');
 const { freezeToday, freezerRow } = await load('freezer.js');
 const { buildLibrary } = await load('recipes.js');
 const { planLinks, applyLinks } = await load('link.js');
-const { scaleDish } = await load('portions.js');
 if (arg.rotation) {
   const { ROTATION } = await load('rotation.js');
   Object.assign(ROTATION, JSON.parse(arg.rotation));
@@ -82,11 +83,7 @@ function run(seed, weeks, skip) {
       const r = autoWeek(rows, d, { seed: Math.floor(R() * 99999) + 1, force: true, now: `${d}T07:00:00.000Z` });
       s.ms.push(performance.now() - t0);
       if (r.skip) throw new Error(r.skip);
-      const planIdx = planIndex(rows.mealPlan); const shop = addDays(d, 1);
-      const ctx = G.makeContext({
-        weekStart: r.week, today: d, plan: planIdx, dishes: cards, recipes: rows.recipes, products, cooklog: rows.cooklog, bought: lastBought(rows.events),
-        ...homeAndFrozen(products, stockState(products, rows.events, shop, { ...opts(), planned: plannedUses(planIdx, cards, pById, d, shop, rows.cooklog) })),
-      });
+      const { ctx } = r;
       const prev = made.get(addDays(r.week, -7)) || new Set();
       const slots = ctx.slots.filter((x) => r.plan[x.id]).map((x) => ({ id: x.id, slot: x, recipeId: byKey.get(r.plan[x.id]).recipeId, key: r.plan[x.id] }));
       const now = new Set(slots.map((x) => x.recipeId));
@@ -104,7 +101,7 @@ function run(seed, weeks, skip) {
         }
         return { id: x.id, recipeId: x.recipeId, name: byKey.get(x.key).name, group: groupOf(x.id), last1: repeat, last2: back(2), last4: back(4) };
       });
-      for (const [pid, p] of G.planProducts(r.plan, { ...ctx, portions: r.portions })) {
+      for (const [pid, p] of G.planProducts(r.plan, ctx)) {
         s.spoiledUses += p.spoiledUses;
         s.wasteG += p.wasteG;
         if ((ctx.home.get(pid) || 0) > 0) s.homeUsed += 1;
@@ -120,8 +117,8 @@ function run(seed, weeks, skip) {
     for (const m of rows.mealPlan.filter((x) => x.date === d && x.recipeId && x.status !== 'dropped')) {
       if (rows.cooklog.some((c) => c.recipeId === m.recipeId && localDay(c.at) === d) || R() < skip) continue;
       const p = Number(m.portion) || 1;
-      const uses = G.dishNeeds(p !== 1 ? scaleDish(byId.get(m.recipeId), p) : byId.get(m.recipeId), pById);
-      rows.cooklog.push({ id: `sim-${m.id}`, at: `${d}T05:30:00.000Z`, recipeId: m.recipeId, used: [...uses].map(([a, b]) => `${a}=${Math.round(b)}`).join(';'), missing: '' });
+      const uses = dishUses(byId.get(m.recipeId).ingredients, p, pById);
+      rows.cooklog.push({ id: `sim-${m.id}`, at: `${d}T05:30:00.000Z`, recipeId: m.recipeId, used: [...uses].map(([a, b]) => `${a}=${storeNumber(b)}`).join(';'), missing: '' });
       s.cooked += 1;
     }
     // Недільні закупи за запитами Печі: довге зберігання — за живим залишком, пачки — цілі.
@@ -129,7 +126,7 @@ function run(seed, weeks, skip) {
       const st = stockState(products, rows.events, d, opts());
       for (const b of rows.buyRequests.filter((x) => x.forWeek === addDays(d, 1) && x.status !== 'dropped')) {
         const row = pById.get(String(b.productId)); const p = G.parseGenProduct(row);
-        const qty = p.shelf <= G.PERISHABLE_DAYS ? Number(b.qty) : Math.max(0, Number(b.need) - (st.get(p.id)?.stock ?? 0));
+        const qty = p.shelf <= PERISHABLE_DAYS ? Number(b.qty) : Math.max(0, Number(b.need) - (st.get(p.id)?.stock ?? 0));
         if (!(qty > 1e-6) || row.buyDays) continue;
         const packs = Math.ceil(qty / p.packSize - 1e-6);
         rows.events.push({ id: `sim-${b.id}`, date: d, productId: p.id, type: 'bought', value: p.packType === 'weight' ? `1@${qty}` : `${packs}@${p.packSize}`, createdAt: `${d}T16:00:00.000Z` });
@@ -142,11 +139,11 @@ function run(seed, weeks, skip) {
 
   // Що справді зіпсувалось за журналом запасів (лише товари страв, від першого складеного тижня).
   let spoiledG = 0;
-  const parsed = products.map(parseProduct); const cook = cookByProduct(parsed, rows.cooklog, [], rows.freezer);
+  const parsed = products.map(parseProduct); const { start, byProduct } = cookUsage(rows.cooklog, parsed, rows.freezer);
   for (const p of parsed) {
     const ev = rows.events.filter((e) => e.productId === p.id); const mode = deductMode(p, inRecipes);
     if (!ev.length || !mode) continue;
-    for (const e of replay(p, ev, last, cook.get(p.id) || null, mode).history) if (e.type === 'spoiled' && e.date >= menus[0].week) spoiledG += e.value * G.parseGenProduct(pById.get(p.id)).perUnit;
+    for (const e of replay(p, ev, last, byProduct.has(p.id) ? { start, items: byProduct.get(p.id) } : null, mode, { packs: true }).history) if (e.type === 'spoiled' && e.date >= menus[0].week) spoiledG += e.value * G.parseGenProduct(pById.get(p.id)).perUnit;
   }
   // Інтервали між фактичними готуваннями й порушення minDaysBetween (місцеві дати).
   const gaps = []; let shortGaps = 0;

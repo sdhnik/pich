@@ -1,4 +1,4 @@
-import { portionLabel } from '../core/portions.js';
+import { portionLabel, quantityOf } from '../core/portions.js';
 import { useState } from 'preact/hooks';
 import * as S from '../core/session.js';
 import { Dish, Item, Ico, ExitDialog, AlarmBanner } from './components.jsx';
@@ -52,7 +52,7 @@ export function Cooking({ s, now, ring, on }) {
                 {st.items.map((x, i) => (
                   <li key={i}>
                     <Item icon={x.icon} size={44} img={32} class="white" />
-                    <span><span class="si-name">{x.name}</span>{x.qty && <b>{x.qty}</b>}</span>
+                    <span><span class="si-name">{x.name}</span>{quantityOf(x) && <b>{quantityOf(x)}</b>}</span>
                   </li>
                 ))}
               </ul>

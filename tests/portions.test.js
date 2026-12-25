@@ -1,7 +1,8 @@
 // Етап 7: порції під ціль Безміна.
 import { describe, it, expect } from 'vitest';
 import { buildLibrary } from '../src/core/recipes.js';
-import { dietOf, dayBudget, snackKcal, snackCodeKcal, solvePortion, dishParts, weekPortions, scaleQty, scaleDish, halves, factorFor } from '../src/core/portions.js';
+import { dietOf, dayBudget, snackKcal, snackCodeKcal, solvePortion, dishParts, weekPortions, scaleDish } from '../src/core/portions.js';
+import { factorFor } from 'hospoda-core/portions';
 import { dishNutrition } from '../src/core/nutrition.js';
 import { makeContext, planSummary } from '../src/core/generator.js';
 import { requestsOf } from '../src/core/plan.js';
@@ -103,31 +104,23 @@ describe('множник порції', () => {
 });
 
 describe('кількість і страва', () => {
-  it('штуки й ложки до ½, грами до 5 г', () => {
-    expect(halves(1.5)).toBe('1,5');
-    expect(scaleQty('3 шт.', 1.3)).toEqual({ qty: '4 шт.', f: 4 / 3 });
-    expect(scaleQty('1 шт.', 1.3)).toEqual({ qty: '1 шт.', f: 1 });
-    expect(scaleQty('1 шт.', 1.5)).toEqual({ qty: '2 шт.', f: 2 });
-    expect(scaleQty('0,5 шт.', 1.5)).toEqual({ qty: '1 шт.', f: 2 });
-    expect(scaleQty('1 ст. л.', 1.5).qty).toBe('1,5 ст. л.');
-    expect(scaleQty('80 г', 1.25)).toEqual({ qty: '100 г', f: 1.25 });
-    expect(scaleQty('1 ч. л.', 0.6).qty).toBe('0,5 ч. л.');
-    expect(scaleQty('порція', 1.2)).toEqual({ qty: 'порція', f: 1.2, raw: true });
-  });
   it('страва з порцією: грами, продукти кроків, журнал', () => {
     const s = scaleDish(cr, 1.25);
     expect(s.portion).toBe(1.25);
-    expect(s.ingredients.map((x) => x.qty)).toEqual(['190 г', '100 г', '1 ст. л.', 'дрібка']);
-    expect(s.ingredients[1].grams).toBe(100);
-    expect(s.steps[0].items.map((x) => x.qty)).toEqual(['100 г', '190 г']);
+    expect(s.ingredients.map((x) => x.show)).toEqual(['188 г', '100 г', '13 г', 'дрібка']);
+    expect(s.ingredients.map((x) => x.qty)).toEqual(['150 г', '80 г', '1 ст. л.', 'дрібка']); // рецептурна — без змін
+    expect(s.ingredients[0].grams).toBe(187.5);
+    expect(s.steps[0].items.map((x) => x.show)).toEqual(['100 г', '188 г']);
     expect(s.steps[0].text).toBe('Звари **80 г рису**');
     const less = scaleDish(cr, 0.75);
-    expect(less.ingredients.map((x) => x.qty)).toEqual(['150 г', '60 г', '1 ст. л.', 'дрібка']);
-    expect(scaleDish(cr, 1)).toBe(cr);
+    expect(less.ingredients.map((x) => x.show)).toEqual(['150 г', '60 г', '13 г', 'дрібка']);
+    expect(scaleDish(cr, 1).portion).toBeUndefined();
+    expect(scaleDish(s, 1.25)).toBe(s); // двічі не множиться
     const sess = { id: 's', dishes: [s], checked: { '0:0': true, '0:1': true, '0:2': true }, missing: {}, finishedAt: 0 };
     const [e] = cooklogEntries(sess, 0, products);
     expect(e.portion).toBe('1.25');
     expect(e.kcal).toBe(dishNutrition(s, byId).kcal);
+    expect(e.used).toBe('chick=187.5;rice=100;oil=13'); // списується те саме, що на екрані й у калоріях, без округлення
   });
   it('закупи з порціями', () => {
     const ctx = makeContext({ weekStart: '2026-12-14', dishes: cards, products });
@@ -157,7 +150,7 @@ describe('кількості в тексті кроку', () => {
   });
   it('з порцією: більше — усе, менше — лише основа', async () => {
     const { plain } = await import('../src/core/session.js');
-    expect(plain(scaleDish(dish, 1.3).steps[0].text)).toBe('Залий 105 г булгуру 210 мл окропу, додай 195 г курки і 0,5 ч. л. солі');
+    expect(plain(scaleDish(dish, 1.3).steps[0].text)).toBe('Залий 104 г булгуру 208 мл окропу, додай 195 г курки і 0,5 ч. л. солі');
     expect(plain(scaleDish(dish, 0.75).steps[0].text)).toBe('Залий 60 г булгуру 120 мл окропу, додай 150 г курки і 0,5 ч. л. солі');
   });
   it('імпорт перевіряє назву в позначці', async () => {
@@ -185,7 +178,26 @@ describe('показ кількості', () => {
     })[0];
     expect(d.ingredients[2].qty).toBe('0,5 ст. л.');
     const s = scaleDish(d, 1.5);
-    expect(s.ingredients.map((x) => [x.qty, x.sub])).toEqual([['2 шт.', '~300 г'], ['≈ 45 г', ''], ['1 ст. л.', '']]);
-    expect(s.ingredients[0].grams).toBe(300);
+    expect(s.ingredients.map((x) => [x.show, x.sub])).toEqual([['225 г (1,5 шт.)', ''], ['45 г', ''], ['9 г', '']]);
+    expect(s.ingredients[0].grams).toBe(225);
+  });
+  it('яйця цілі, олія в грамах навіть з літрової картки, рідке — у мілілітрах, примітка без ваги лишається', () => {
+    const products = [{ id: 'e', name: 'Яйця', icon: 'egg', unit: 'pcs', gramsPerPiece: '55' }, { id: 'o', name: 'Оливкова олія', unit: 'l' }, { id: 'm', name: 'Молоко', unit: 'l' }, { id: 'b', name: 'Банан', unit: 'pcs' }];
+    const d = buildLibrary({
+      recipes: [{ id: 'x', name: 'X', category: 'breakfast' }], products,
+      ingredients: [
+        { recipeId: 'x', order: 1, productId: 'e', name: 'Яйця', qty: '3 шт.', grams: '165', role: 'protein' },
+        { recipeId: 'x', order: 2, productId: 'o', name: 'Оливкова олія', qty: '1 ст. л.', grams: '10', role: 'fat' },
+        { recipeId: 'x', order: 3, productId: 'm', name: 'Молоко', qty: '150 мл', grams: '150' },
+        { recipeId: 'x', order: 4, productId: 'b', name: 'Банан', qty: '1 шт.', note: '~120 г без шкірки', grams: '120' },
+      ],
+      steps: [{ recipeId: 'x', order: 1, text: 'Налий {Оливкова олія=1 ст. л.} олії', items: 'Яйця=3 шт.' }],
+    })[0];
+    const s = scaleDish(d, 1.35, new Map(products.map((p) => [p.id, p])));
+    expect(s.ingredients.map((x) => x.show)).toEqual(['4 шт.', '14 г', '203 мл', '162 г (1,4 шт.)']);
+    expect(s.ingredients.map((x) => x.grams)).toEqual([220, 13.5, 202.5, 162]);
+    expect(s.ingredients[3].sub).toBe('без шкірки');
+    expect(s.steps[0].text).toBe('Налий {Оливкова олія=14 г} олії');
+    expect(s.steps[0].items[0].show).toBe('4 шт.');
   });
 });

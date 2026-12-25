@@ -2,8 +2,8 @@
 // слотами генератора й картками страв. Чисті функції.
 
 import { addDays, daysBetween, localDate, mondayOf } from './dates.js';
-import { weekSlots, fits, planProducts, dishNeeds } from './generator.js';
-import { scaleDish } from './portions.js';
+import { dishUses, storeNumber } from 'hospoda-core/portions';
+import { weekSlots, fits, planProducts } from './generator.js';
 
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
 const bool = (v) => ['true', '1', 'так'].includes(str(v).toLowerCase());
@@ -145,7 +145,7 @@ export function habitWeek(weekStart, index, cards) {
  * Минулі слоти (skip) не рахуються. Товари, яких у новому плані вже не треба, отримують status dropped.
  * old — наявні рядки buyRequests. Повертає рядки для upsert.
  */
-export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = new Date().toISOString() } = {}) {
+export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = new Date().toISOString(), keepSince = false } = {}) {
   const future = Object.fromEntries(Object.entries(plan).filter(([id]) => !skip.includes(id)));
   const out = [];
   const seen = new Set();
@@ -153,18 +153,23 @@ export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = ne
     const p = ctx.products.get(pid);
     // Не порахували (немає ваги штуки чи грамів) — рядка немає: Комора купує такий товар за звичним споживанням.
     if (!p?.perUnit || r.unknown) continue;
-    const qty = Math.max(0, Math.round((r.fromBuyG / p.perUnit) * 100) / 100);
+    // Відкрита упаковка до наступної страви може не дожити: грамів вистачило б на одну, а потрібно дві.
+    // Комора округлює qty до цілих упаковок сама, тож у такому разі просимо стільки, скільки їх справді треба.
+    const packs = Math.ceil(r.fromBuyG / p.packG - 1e-6) < r.packs;
+    const qty = Number(storeNumber(packs ? r.packs * p.packSize : Math.max(0, r.fromBuyG) / p.perUnit));
     seen.add(pid);
-    // need — уся потреба плану: Комора порівнює її зі своїм живим запасом (товари довгого зберігання).
-    const need = Math.round((r.need / p.perUnit) * 100) / 100;
+    // need — уся потреба цього тижня: Комора порівнює її зі своїм живим запасом (товари довгого зберігання).
+    // Страви між закупами й понеділком (beforeG) — потреба минулого тижня: у need їх немає, у qty — те, чого їм бракує.
+    const need = Number(storeNumber((r.need - r.beforeG) / p.perUnit));
     // qty 0 (reason stock) — вистачає того, що вдома: Комора не купує, але знає, що товар пораховано.
     const prev = old.find((x) => str(x.id) === `${weekStart}/${pid}`);
     // Той самий запит без змін зберігає дату створення: покупка до неї вже не рахується виконанням (ревю, п. 6).
-    const same = prev && str(prev.status) !== 'dropped' && Math.abs(Number(str(prev.qty).replace(',', '.')) - qty) < 1e-9 && str(prev.createdAt);
-    const createdAt = same ? str(prev.createdAt) : now;
+    const same = prev && str(prev.status) !== 'dropped' && Math.abs(Number(str(prev.qty).replace(',', '.')) - qty) < 0.0051 && str(prev.createdAt);
+    // keepSince — змінилася лише дата закупів: куплене раніше так само виконує запит, вдруге його не просимо.
+    const createdAt = same || (keepSince && prev && str(prev.status) !== 'dropped' && str(prev.createdAt)) ? str(prev.createdAt) : now;
     // Статус наявного запиту — Комори («Не було в магазині» / «Повернути»): Піч його не пише, тож позначка,
     // зроблена в Коморі, поки Піч перераховувала закупи, не губиться. Новий рядок і повернений зі dropped — open.
-    const row = { id: `${weekStart}/${pid}`, productId: pid, qty: String(qty), need: String(need), reason: qty > 0 ? 'plan' : 'stock', forWeek: weekStart, createdAt, updatedAt: now };
+    const row = { id: `${weekStart}/${pid}`, productId: pid, qty: storeNumber(qty), need: storeNumber(need), reason: qty > 0 ? 'plan' : 'stock', forWeek: weekStart, createdAt, updatedAt: now };
     if (!prev || str(prev.status) === 'dropped') row.status = 'open';
     out.push(row);
   }
@@ -181,7 +186,7 @@ export function requestsOf(weekStart, plan, ctx, { skip = [], old = [], now = ne
  * Страва вважається приготованою, якщо в журналі є той самий recipeId того ж дня.
  */
 export function plannedUses(index, cards, productsById, today, to, cooklog = []) {
-  if (!(to > today)) return [];
+  if (to < today) return [];
   const cooked = new Set(cooklog.map((r) => `${localDate(r.at)}/${str(r.recipeId)}`));
   const byKey = new Map(cards.map((c) => [c.key, c]));
   const out = [];
@@ -191,8 +196,36 @@ export function plannedUses(index, cards, productsById, today, to, cooklog = [])
     const card = byKey.get(keyOf(r.recipeId, cards));
     if (!card) continue;
     const p = Number(String(r.portion || '').replace(',', '.'));
-    out.push({ id: r.id, date: r.date, slot: r.slot, key: card.key, portion: p > 0 ? p : 1, recipeId: r.recipeId, uses: dishNeeds(p > 0 && p !== 1 ? scaleDish(card, p) : card, productsById) });
+    out.push({ id: r.id, date: r.date, slot: r.slot, key: card.key, portion: p > 0 ? p : 1, recipeId: r.recipeId, uses: dishUses(card.ingredients, p > 0 ? p : 1, productsById) });
   }
   const SLOT_ORDER = { breakfast: 0, lunchbox: 1, weekend: 1 };
   return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (SLOT_ORDER[a.slot] ?? 2) - (SLOT_ORDER[b.slot] ?? 2)));
 }
+
+const DAY_SHORT = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+/** «нд, 3.01». */
+export const dayLabel = (iso) => `${DAY_SHORT[new Date(`${iso}T12:00:00Z`).getUTCDay()]}, ${Number(iso.slice(8, 10))}.${iso.slice(5, 7)}`;
+
+/**
+ * Страви плану, до яких не доживе продукт із цих закупів (planSummary.short), за днями:
+ * [{ slotId, date, dish, products: [{ name, until }] }]. Меню від цього не міняється — лише показуємо й пропонуємо заміну.
+ */
+export function planRisks(plan, summary, cards) {
+  const byKey = new Map(cards.map((c) => [c.key, c]));
+  const bySlot = new Map();
+  for (const x of summary?.short || []) {
+    for (const id of x.slots) {
+      if (!byKey.has(plan[id])) continue;
+      if (!bySlot.has(id)) bySlot.set(id, { slotId: id, date: id.split('/')[0], dish: byKey.get(plan[id]).name, products: [] });
+      bySlot.get(id).products.push({ name: x.name, until: x.until });
+    }
+  }
+  return [...bySlot.values()].sort((a, b) => (a.slotId < b.slotId ? -1 : 1));
+}
+
+/** Причина словами: «Огірки: куплене 26.12 придатне до 2.01». */
+export const riskWhy = (risk, shopDate) => risk.products
+  .map((x) => `${x.name}: куплене ${dayLabel(shopDate).slice(4)} ${x.until ? `придатне до ${dayLabel(x.until).slice(4)}` : 'не доживе'}`).join('; ');
+
+/** «Салат» (нд, 3.01) — Огірки: куплене 26.12 придатне до 2.01. */
+export const riskText = (risk, shopDate) => `«${risk.dish}» (${dayLabel(risk.date)}) — ${riskWhy(risk, shopDate)}.`;

@@ -2,7 +2,8 @@
 // Таймер зберігає абсолютний час завершення (endsAt), тож переживає сон і перезавантаження вкладки.
 
 import { isPrepStage, tagText } from './recipes.js';
-import { dishNutrition, ingredientGrams } from './nutrition.js';
+import { ingredientGrams, storeNumber } from 'hospoda-core/portions';
+import { dishNutrition } from './nutrition.js';
 
 export const MAX_DISHES = 2; // готуємо щонайбільше дві страви за раз
 export const MIN_SWITCH_SEC = 60; // чекати лишилось від хвилини — є сенс перейти до іншої страви
@@ -236,9 +237,9 @@ export function cooklogEntries(s, now = Date.now(), products = []) {
       if (!x.productId) continue;
       if (isMissing(s, di, x.key)) { missing.add(x.productId); continue; }
       if (!isChecked(s, di, x.key)) continue;
-      // Грами — як рахує генератор (dishNeeds): поле рецепта, а без нього оцінка з кількості («½ шт.», «1 ч. л.»).
+      // Грами — точні, як рахує генератор (dishUses): поле рецепта, а без нього оцінка з кількості («½ шт.», «1 ч. л.»).
       // Інакше товар без грамів у рецепті ніколи не списувався б, а план вважав би його витраченим.
-      const g = x.grams > 0 ? x.grams : ingredientGrams(x, byId.get(x.productId)).grams;
+      const { grams: g } = ingredientGrams(x, byId.get(x.productId));
       if (g > 0) used.set(x.productId, (used.get(x.productId) || 0) + g);
     }
     const n = dishNutrition(d, products, { skip: (x) => isMissing(s, di, x.key) || (x.optional && !isChecked(s, di, x.key)) });
@@ -246,7 +247,7 @@ export function cooklogEntries(s, now = Date.now(), products = []) {
     return {
       id: `${s.id}-${di}`, at, recipeId: d.recipeId, setId: s.setId || '',
       missing: [...missing].join(','),
-      used: [...used].map(([id, g]) => `${id}=${Math.round(g)}`).join(';'),
+      used: [...used].map(([id, g]) => `${id}=${storeNumber(g)}`).join(';'),
       kcal: counted ? n.kcal : '', protein: counted ? n.protein : '',
       portion: d.portion ? String(d.portion) : '', // етап 7: множник порції під ціль Безміна (калорії вже з ним)
     };

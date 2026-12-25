@@ -10,7 +10,7 @@ import { serviceToken } from './auto-menu.js';
 import { buildLibrary } from '../src/core/recipes.js';
 import { planLinks, applyLinks } from '../src/core/link.js';
 import { stockState, inRecipesOf, todayISO } from '../src/core/stock.js';
-import { dishNeeds } from '../src/core/generator.js';
+import { dishUses } from 'hospoda-core/portions';
 import { availableAt, fromHome } from '../src/core/fromHome.js';
 import { ingredientGrams } from '../src/core/nutrition.js';
 
@@ -35,7 +35,7 @@ const cards = buildLibrary(view);
 const byId = new Map(products.map((p) => [String(p.id), p]));
 const st = stockState(products, rows.events || [], today, { cooklog: rows.cooklog || [], freezer: rows.freezer || [], inRecipes: inRecipesOf(view.recipes || [], ingredients) });
 const avail = availableAt(st, today);
-const ready = new Set(fromHome(cards, avail, products, (c) => dishNeeds(c, byId)).ready.map((x) => x.card.key));
+const ready = new Set(fromHome(cards, avail, products, (c) => dishUses(c.ingredients, 1, byId)).ready.map((x) => x.card.key));
 const want = String(env.DISH || '').toLowerCase();
 if (want === '*') {
   // Підсумок: скільки страв зараз у «З того, що є» і які товари найчастіше не пускають решту.
@@ -43,7 +43,7 @@ if (want === '*') {
   const block = new Map();
   for (const c of cards) {
     if (ready.has(c.key) || (c.stages || ['']).length > 1) continue;
-    for (const [pid] of dishNeeds(c, byId)) { const a = avail.get(pid); if (!(a && a.g > 0)) block.set(pid, (block.get(pid) || 0) + 1); }
+    for (const [pid] of dishUses(c.ingredients, 1, byId)) { const a = avail.get(pid); if (!(a && a.g > 0)) block.set(pid, (block.get(pid) || 0) + 1); }
   }
   console.log('Чого немає вдома (товар: у скількох стравах):');
   for (const [pid, n] of [...block].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`  ${byId.get(pid)?.name || pid}: ${n}`);

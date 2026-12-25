@@ -6,6 +6,13 @@ import { AuthNeeded } from 'hospoda-core';
 const BOOL = (v) => v === true || String(v).toLowerCase() === 'true';
 const strip = ({ _row, ...row }) => row;
 
+/** Один рядок на id, пізніший за updatedAt: планшет і автоменю, що записали тиждень одночасно, не подвоюють закупів. */
+const lastById = (list = []) => {
+  const byId = new Map();
+  for (const x of list) if (x.id && !(String(byId.get(x.id)?.updatedAt || '') > String(x.updatedAt || ''))) byId.set(x.id, x);
+  return [...byId.values()];
+};
+
 /** Рецепти, продукти, кроки й довідник Комори — рядками таблиці. Без входу кидає AuthNeeded. */
 export async function pullRecipes(h) {
   const st = await h.status();
@@ -18,14 +25,14 @@ export async function pullRecipes(h) {
     ingredients: r.ingredients.map(strip),
     steps: r.steps.map(strip),
     sets: r.sets.filter((x) => x.id && !x.deletedAt).map(strip),
-    products: r.products.filter((p) => p.id && !BOOL(p.deleted)).map(({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable, outsideRecipes, buyDays, codeNow, codeLabels }) => ({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable, outsideRecipes, buyDays, codeNow, codeLabels })),
+    products: r.products.filter((p) => p.id && !BOOL(p.deleted)).map(({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, fat100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable, outsideRecipes, buyDays, codeNow, codeLabels }) => ({ id, name, icon, packType, packSize, unit, daysPerPack, perWeek, archived, pantry, kcal100, protein100, fat100, gramsPerPiece, storage, shelfLifeDays, openDays, freezable, outsideRecipes, buyDays, codeNow, codeLabels })),
     // без дублів за id: повторно дописаний рядок не подвоює покупку (ревю 10 грудня)
-    events: [...new Map(r.events.filter((e) => e.id).map(({ id, date, productId, type, value, createdAt }) => [String(id), { id, date, productId, type, value, createdAt }])).values()],
+    events: [...new Map(r.events.filter((e) => e.id).map(({ id, date, productId, type, value, createdAt, seq }) => [String(id), { id, date, productId, type, value, createdAt, seq }])).values()],
     // генератор меню: план тижня й коли яку страву готували востаннє
-    mealPlan: (r.mealPlan || []).filter((x) => x.id).map(strip),
+    mealPlan: lastById(r.mealPlan).map(strip),
     // used — грами з готування: залишок товарів страв = куплене − приготоване (Піч 0.14)
     cooklog: (r.cooklog || []).filter((x) => x.recipeId).map(({ id, at, recipeId, used, missing }) => ({ id, at, recipeId, used, missing })),
-    buyRequests: (r.buyRequests || []).filter((x) => x.id).map(strip),
+    buyRequests: lastById(r.buyRequests).map(strip),
     freezer: (r.freezer || []).filter((x) => x.id).map(strip), // заморожені залишки (пише Піч)
     settings: (r.settings || []).filter((x) => x.id).map(strip), // generatorMode: auto / manual; portionsMode: goal / off
     // етап 7: ціль Безміна для порцій — ціль тижня, тренування й ранкові відповіді про перекуси

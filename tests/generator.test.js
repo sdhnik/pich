@@ -2,10 +2,11 @@
 import { describe, it, expect } from 'vitest';
 import { buildLibrary } from '../src/core/recipes.js';
 import {
-  weekSlots, nextWeekStart, parseGenProduct, simulateProduct, makeContext, generateWeek, alternatives, planSummary, homeGrams,
+  weekSlots, nextWeekStart, parseGenProduct, simulateProduct, makeContext, generateWeek, alternatives, planSummary,
   slotsToRebuild, rebuildWeek,
 } from '../src/core/generator.js';
-import { stockUnits } from '../src/core/stock.js';
+import { stockState } from '../src/core/stock.js';
+import { homeStock } from '../src/core/autoWeek.js';
 import { requestsOf } from '../src/core/plan.js';
 
 const P = (id, extra = {}) => ({ id, name: id, unit: 'g', packType: 'package', packSize: 200, storage: 'cupboard', ...extra });
@@ -25,6 +26,7 @@ describe('тиждень і слоти', () => {
 });
 
 describe('залишок упаковки', () => {
+  const packs = (n, exp) => Array.from({ length: n }, () => ({ g: 250, exp }));
   const fish = parseGenProduct(P('fish', { packSize: 400, shelfLifeDays: 2, storage: 'fridge' }));
   it('швидкопсувне: решта упаковки псується', () => {
     const r = simulateProduct(fish, [{ day: 1, grams: 150 }]);
@@ -52,7 +54,7 @@ describe('залишок упаковки', () => {
     expect(simulateProduct(jar, [{ day: 1, grams: 200 }, { day: 3, grams: 200 }])).toMatchObject({ packs: 1, wasteG: 0 });
   });
   it('спершу те, що вдома; на вагу — рівно скільки треба', () => {
-    expect(simulateProduct(parseGenProduct(P('rice', { packSize: 500 })), [{ day: 2, grams: 300 }], 400)).toMatchObject({ packs: 0, buyG: 0 });
+    expect(simulateProduct(parseGenProduct(P('rice', { packSize: 500 })), [{ day: 2, grams: 300 }], { lots: [{ g: 400, exp: Infinity }] })).toMatchObject({ packs: 0, buyG: 0 });
     const w = parseGenProduct(P('pot', { packType: 'weight', unit: 'kg', packSize: 1 }));
     expect(simulateProduct(w, [{ day: 1, grams: 300 }])).toMatchObject({ buyG: 300, wasteG: 0 });
   });
@@ -62,18 +64,47 @@ describe('залишок упаковки', () => {
   it('домашні пачки: термін від дня покупки, відкривається з першої страви', () => {
     const quark = parseGenProduct(P('quark', { packSize: 250, shelfLifeDays: 5, openDays: 3, storage: 'fridge' }));
     // 3 пачки вдома, придатні до середи (день 3): дві страви в пн і вт беруть одну пачку, решта псується.
-    const r = simulateProduct(quark, [{ day: 1, grams: 125 }, { day: 2, grams: 125 }], 750, 3);
+    const r = simulateProduct(quark, [{ day: 1, grams: 125 }, { day: 2, grams: 125 }], { lots: packs(3, 3) });
     expect(r).toMatchObject({ packs: 0, wasteG: 500 });
     // страва в четвер — домашні вже зіпсовані, треба купити нову, а свіжа пачка живе лише 5 днів від неділі
-    const late = simulateProduct(quark, [{ day: 4, grams: 125 }], 750, 3);
+    const late = simulateProduct(quark, [{ day: 4, grams: 125 }], { lots: packs(3, 3) });
     expect(late.packs).toBe(1);
     expect(late.wasteG).toBe(750 + 125);
   });
   it('відкрита домашня пачка живе openDays, наступна страва відкриває другу', () => {
     const quark = parseGenProduct(P('quark', { packSize: 250, shelfLifeDays: 14, openDays: 3, storage: 'fridge' }));
-    const r = simulateProduct(quark, [{ day: 1, grams: 100 }, { day: 5, grams: 100 }], 500, 14);
+    const r = simulateProduct(quark, [{ day: 1, grams: 100 }, { day: 5, grams: 100 }], { lots: packs(2, 14) });
     expect(r.packs).toBe(0);
     expect(r.wasteG).toBe(150 + 150); // залишки обох відкритих пачок
+  });
+  it('відкрита вдома пачка — перша, а її рештка на кінець тижня — зайве', () => {
+    const milk = parseGenProduct(P('milk', { packSize: 1000, unit: 'ml', openDays: 3, storage: 'fridge' }));
+    const lots = [{ g: 1000, exp: Infinity }, { g: 300, exp: 2, opened: true }];
+    expect(simulateProduct(milk, [{ day: 1, grams: 200 }], { lots })).toMatchObject({ packs: 0, wasteG: 100, leftG: 1000 });
+    expect(simulateProduct(milk, [{ day: 4, grams: 200 }], { lots })).toMatchObject({ packs: 0, wasteG: 300 + 800 });
+    // відкрите в суботу не доживе до страв наступного тижня — теж зайве
+    expect(simulateProduct(milk, [{ day: 6, grams: 200 }])).toMatchObject({ packs: 1, wasteG: 800, leftG: 0 });
+  });
+  it('невідомо коли відкрите: перша страва дає верхню межу, далі діє термін після відкриття (як у ядрі)', () => {
+    const jar = parseGenProduct(P('jar', { packSize: 500, openDays: 3 }));
+    const lots = [{ g: 300, exp: Infinity, loose: true }];
+    expect(simulateProduct(jar, [{ day: 1, grams: 100 }, { day: 3, grams: 100 }], { lots })).toMatchObject({ packs: 0, wasteG: 100 });
+    expect(simulateProduct(jar, [{ day: 1, grams: 100 }, { day: 6, grams: 100 }], { lots })).toMatchObject({ packs: 1 });
+    // почата поза стравами — так само, хоч поруч є ще невідоме
+    expect(simulateProduct(jar, [{ day: 1, grams: 100 }, { day: 6, grams: 100 }], { lots: [{ g: 300, exp: Infinity, touched: true }] })).toMatchObject({ packs: 1 });
+  });
+  it('у невідомому залишку кілька упаковок: дати немає, нічого не списуємо за припущенням', () => {
+    const jar = parseGenProduct(P('jar', { packSize: 500, openDays: 3 }));
+    expect(simulateProduct(jar, [{ day: 1, grams: 100 }, { day: 6, grams: 100 }], { lots: [{ g: 900, exp: Infinity, loose: true }] })).toMatchObject({ packs: 0, wasteG: 0, leftG: 700 });
+  });
+  it('закупи в суботу: термін на день коротший, недільна страва перед тижнем бере з них', () => {
+    expect(simulateProduct(fish, [{ day: 2, grams: 150 }], { shopDay: 0 }).spoiledUses).toBe(0);
+    expect(simulateProduct(fish, [{ day: 2, grams: 150 }], { shopDay: -1 }).spoiledUses).toBe(1);
+    expect(simulateProduct(fish, [{ day: 0, grams: 150 }, { day: 1, grams: 250 }], { shopDay: -1 })).toMatchObject({ packs: 1, need: 400, beforeG: 150, fromBuyG: 400, wasteG: 0 });
+  });
+  it('наступні закупи до неділі: свіже для неділі купується вже тоді', () => {
+    const r = simulateProduct(fish, [{ day: 1, grams: 150 }, { day: 7, grams: 150 }], { shopDay: -1, topDay: 6 });
+    expect(r).toMatchObject({ packs: 1, fromBuyG: 150, topG: 400, spoiledUses: 0 });
   });
   it('штуки без ваги штуки — невідомо', () => {
     expect(simulateProduct(parseGenProduct(P('x', { unit: 'pcs' })), [{ day: 1, grams: 1 }]).unknown).toBe(true);
@@ -165,7 +196,7 @@ describe('складання тижня', () => {
   it('швидкопсувне вдома, куплене давно, не стоїть на кінець тижня', () => {
     // лосось куплено в суботу (за день до закупів), живе 2 дні → придатний лише в понеділок
     const ctx = ctxOf({ home: new Map([['salmon', 300]]), bought: new Map([['salmon', '2026-12-12']]) });
-    expect(ctx.homeExp.get('salmon')).toBe(1);
+    expect(ctx.lots.get('salmon')[0].exp).toBe(1);
     const { plan } = generateWeek(ctx);
     for (const s of ctx.slots) if (s.day > 2) expect(plan[s.id]).not.toBe('fish/');
   });
@@ -260,8 +291,8 @@ describe('перебудова після закупів', () => {
 describe('запаси з Комори', () => {
   it('залишок у грамах на день закупів', () => {
     const products = [P('rice', { packSize: 1, unit: 'kg', daysPerPack: 100 })];
-    const units = stockUnits(products, [{ id: 'e1', date: '2026-12-01', productId: 'rice', type: 'bought', value: '1' }], '2026-12-13');
-    const g = homeGrams(products, units).get('rice');
+    const state = stockState(products, [{ id: 'e1', date: '2026-12-01', productId: 'rice', type: 'bought', value: '1' }], '2026-12-13');
+    const g = homeStock(state).home.get('rice');
     expect(g).toBeGreaterThan(800);
     expect(g).toBeLessThan(1000);
   });
@@ -271,11 +302,33 @@ describe('заморожені залишки', () => {
   it('беруться раніше за покупку й не штрафуються як нове заморожування', async () => {
     const { simulateProduct, parseGenProduct } = await import('../src/core/generator.js');
     const mince = parseGenProduct({ id: 'mince', name: 'Фарш', unit: 'g', packSize: 500, shelfLifeDays: 2, freezable: 'true', storage: 'fridge' });
-    const r = simulateProduct(mince, [{ day: 2, grams: 300 }], 0, Infinity, 300);
+    const r = simulateProduct(mince, [{ day: 2, grams: 300 }], { frozenG: 300 });
     expect(r).toMatchObject({ packs: 0, thawG: 300, thawDay: 2, freezeG: 0, wasteG: 0 });
-    const left = simulateProduct(mince, [], 0, Infinity, 300);
+    const left = simulateProduct(mince, [], { frozenG: 300 });
     expect(left).toMatchObject({ frozenLeftG: 300, freezeG: 0 }); // лишається в морозилці, без штрафу
-    const part = simulateProduct(mince, [{ day: 1, grams: 200 }], 0, Infinity, 300);
+    const part = simulateProduct(mince, [{ day: 1, grams: 200 }], { frozenG: 300 });
     expect(part.wasteG).toBeCloseTo(100); // розморожене цілим шматком — решта не доживе
+  });
+});
+
+describe('свіжість на всю кількість', () => {
+  const products = [P('quark', { packSize: 250, shelfLifeDays: 4, storage: 'fridge' }), P('roll', { unit: 'pcs', gramsPerPiece: 100, buyDays: '6', shelfLifeDays: 3 }), P('oat')];
+  const recipes = ['a', 'b', 'c'].map((id) => ({ id, name: id, category: 'breakfast', slot: 'both' })).concat({ id: 'r', name: 'r', category: 'weekend', slot: 'breakfast' }, { id: 'o', name: 'o', category: 'weekend', slot: 'breakfast' });
+  const ing = (recipeId, productId, grams) => ({ recipeId, order: 1, productId, name: productId, qty: `${grams} г`, grams: String(grams) });
+  const lib = { recipes, products, steps: [], ingredients: [ing('a', 'quark', 100), ing('b', 'quark', 100), ing('c', 'oat', 50), ing('r', 'roll', 100), ing('o', 'oat', 50)] };
+  const ctx = (extra) => makeContext({ weekStart: '2026-12-14', dishes: buildLibrary(lib), recipes, products, ...extra });
+  const fri = '2026-12-18/breakfast'; const thu = '2026-12-17/breakfast';
+  it('вдома 50 г із 100 г, докуплене не доживе — страва не підходить', () => {
+    const lots = (g) => new Map([['quark', [{ g, exp: '2026-12-20' }]]]);
+    const keys = (g, plan = {}, id = fri) => alternatives(plan, id, ctx({ home: new Map([['quark', g]]), lots: lots(g) }), 9).map((x) => x.key);
+    expect(keys(50)).toEqual(['c/']);
+    expect(keys(100).sort()).toEqual(['a/', 'b/', 'c/']);
+    // ті самі 100 г уже забирає страва четверга, а куплене в неділю до п'ятниці не доживе
+    expect(keys(100, { [thu]: 'a/' })).toEqual(['c/']);
+  });
+  it('«купую й одразу з\'їдаю» — лише вручну', () => {
+    const { plan } = generateWeek(ctx());
+    expect(Object.values(plan)).not.toContain('r/');
+    expect(generateWeek(ctx(), { locked: { '2026-12-19/breakfast': 'r/' } }).plan['2026-12-19/breakfast']).toBe('r/');
   });
 });

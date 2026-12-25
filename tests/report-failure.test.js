@@ -27,7 +27,7 @@ function fakeEnv(extra = {}) {
   };
 }
 
-function makeRunner({ openIssues = [] } = {}) {
+function makeRunner({ openIssues = [], updatedAt } = {}) {
   const calls = [];
   const open = [...openIssues];
   const labels = new Set();
@@ -43,7 +43,7 @@ function makeRunner({ openIssues = [] } = {}) {
       return { stdout: JSON.stringify([...labels].map((name) => ({ name }))), status: 0 };
     }
     if (sub === 'issue' && action === 'list') {
-      return { stdout: JSON.stringify(open.map((number) => ({ number }))), status: 0 };
+      return { stdout: JSON.stringify(open.map((number) => ({ number, updatedAt }))), status: 0 };
     }
     if (sub === 'issue' && action === 'create') {
       const bodyIdx = rest.indexOf('--body');
@@ -85,6 +85,14 @@ describe('report-failure script', () => {
     const comment = calls.find((a) => a[1] === 'issue' && a[2] === 'comment');
     expect(comment[3]).toBe('7');
     expect(calls.some((a) => a[1] === 'issue' && a[2] === 'create')).toBe(false);
+  });
+
+  it('hourly runs: comments again only after the quiet period', async () => {
+    const { run, calls } = makeRunner({ openIssues: [7], updatedAt: '2026-12-15T10:20:00Z' });
+    const at = async (iso) => (await reportFailure({ run, env: fakeEnv(), now: () => new Date(iso) })).action;
+    expect(await at('2026-12-15T11:20:00Z')).toBe('quiet');
+    expect(calls.some((a) => a[1] === 'issue' && a[2] !== 'list')).toBe(false);
+    expect(await at('2026-12-16T07:20:00Z')).toBe('commented');
   });
 
   it('with several open issues comments only the lowest number and never creates', async () => {
@@ -155,6 +163,12 @@ describe('auto-menu.yml reporting job structure (FAM-041)', () => {
     expect(menuBlock).not.toMatch(/issues:\s*write/);
     expect(reportBlock).toMatch(/permissions:\s*\n\s*contents:\s*read\s*\n\s*issues:\s*write/);
     expect([...yml.matchAll(/issues:\s*write/g)]).toHaveLength(1);
+  });
+
+  it('checks hourly, 06:17–21:17 Cyprus time, one run at a time', () => {
+    expect(yml).toMatch(/schedule:\n    - cron: '17 6-21 \* \* \*'\n      timezone: 'Asia\/Nicosia'/);
+    expect([...yml.matchAll(/cron:/g)]).toHaveLength(1);
+    expect(yml).toMatch(/concurrency:\n  group: auto-menu\n  cancel-in-progress: false/);
   });
 
   it('report job has no setup-node or npm ci', () => {

@@ -184,7 +184,7 @@ describe('автоменю: мінімальна версія ядра до пе
     g.setMeta(sheet, 'hospoda.minWriterCore', '1.99.0');
     const err = await run().catch((e) => e);
     expect(err?.name).toBe('SafeError');
-    expect(errorLine(err)).toMatch(/ядра 1\.99\.0 або новішого.*1\.13\.0.*Нічого не записано/);
+    expect(errorLine(err)).toMatch(/ядра 1\.99\.0 або новішого.*1\.16\.0.*Нічого не записано/);
     expect(writes()).toBe(0);
   });
 
