@@ -7,8 +7,9 @@ name: Меню на тиждень
 # Працює, лише коли в Печі увімкнено «Складати меню автоматично», і не чіпає тиждень, на який план уже є.
 # Ключ службового акаунта — секрет GOOGLE_SERVICE_ACCOUNT_KEY (весь JSON). Скрипт: scripts/auto-menu.js.
 #
-# 17-та хвилина — бо на початку години черга GitHub найдовша. Точного часу GitHub не гарантує, запуск може запізнитися
-# або пропасти, тож меню складе наступний. Літній і зимовий час враховує timezone.
+# Вчасно запускає годинник на Cloudflare (sdhnik/hospoda, clock/): щогодини о :02 через workflow_dispatch у режимі
+# «За розкладом». Розклад нижче — запасний: GitHub запізнюється на години або пропускає запуски.
+# 17-та хвилина — бо на початку години черга GitHub найдовша. Літній і зимовий час враховує timezone.
 #
 # При падінні menu окремий job report створює/коментує Issue з міткою auto-menu-failure (без логів).
 
@@ -25,6 +26,8 @@ on:
         options:
           - 'Лише показати меню (нічого не пише)'
           - 'Скласти й записати'
+          # Назву слово в слово надсилає годинник: hospoda/clock/worker.js, MODE.
+          - 'За розкладом (пише, лише коли пора)'
 
 permissions:
   contents: read
@@ -49,9 +52,9 @@ jobs:
       - name: Скласти меню
         env:
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
-          SCHEDULED: ${{ github.event_name == 'schedule' && '1' || '' }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'Скласти й записати' && '1' || '' }}
-          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+          SCHEDULED: ${{ (github.event_name == 'schedule' || inputs.mode == 'За розкладом (пише, лише коли пора)') && '1' || '' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'Скласти й записати' && inputs.mode != 'За розкладом (пише, лише коли пора)' && '1' || '' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'За розкладом (пише, лише коли пора)' && '1' || '' }}
         run: node scripts/auto-menu.js
 
   report:

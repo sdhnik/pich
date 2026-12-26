@@ -81,5 +81,19 @@ describe('workflows', () => {
     }
   });
 
+  it('auto-menu.yml: режим годинника працює як розклад, без FORCE і DRY_RUN', () => {
+    const text = readFileSync(join(workflowsDir, 'auto-menu.yml'), 'utf8');
+    const options = [...text.split('options:')[1].split('permissions:')[0].matchAll(/^\s+- '(.+)'$/gm)].map((m) => m[1]);
+    const clock = 'За розкладом (пише, лише коли пора)';
+    expect(options).toContain(clock);
+    // Вирази GitHub тут — ті самі ==, !=, && і ||, що й у JS.
+    const envOf = (event, mode) => Object.fromEntries(['SCHEDULED', 'DRY_RUN', 'FORCE'].map((k) => {
+      const expr = text.match(new RegExp(`^\\s+${k}: \\$\\{\\{ (.+) \\}\\}$`, 'm'))[1];
+      return [k, new Function('github', 'inputs', `return ${expr}`)({ event_name: event }, { mode })];
+    }));
+    expect(envOf('schedule')).toEqual({ SCHEDULED: '1', DRY_RUN: '', FORCE: '' });
+    expect(envOf('workflow_dispatch', clock)).toEqual({ SCHEDULED: '1', DRY_RUN: '', FORCE: '' });
+    expect(envOf('workflow_dispatch', 'Скласти й записати')).toEqual({ SCHEDULED: '', DRY_RUN: '', FORCE: '1' });
+    expect(envOf('workflow_dispatch', options[0])).toEqual({ SCHEDULED: '', DRY_RUN: '1', FORCE: '1' });
+  });
 });
-
