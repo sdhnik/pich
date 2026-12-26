@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { getMeta, setMeta, delMeta, pichStorage, onPichStorage } from '../db.js';
+import { getMeta, setMeta, delMeta, changeList, pichStorage, onPichStorage } from '../db.js';
 import { pullRecipes, visibleQueue } from '../sync.js';
 import { createFlusher } from '../flusher.js';
+import { createPuller } from '../puller.js';
 import { heldText, noticeOf } from '../notice.js';
 import { updateState, onUpdate, applyUpdate } from '../update.js';
-import { onStorageEvent } from 'hospoda-core';
+import { onStorageEvent, createSyncLoop } from 'hospoda-core';
 import { hospoda, AuthNeeded } from '../hospoda.js';
 import { legacyConnection, migrate } from '../migrate.js';
 import { buildLibrary } from '../core/recipes.js';
 import { planLinks, applyLinks } from '../core/link.js';
+import { applyOps } from '../core/applyOps.js';
 import { outOfStock, todayISO, stockState, inRecipesOf } from '../core/stock.js';
 import { freezeToday, thawTomorrow, freezerRow } from '../core/freezer.js';
 import { mergeSets } from '../core/sets.js';
@@ -22,7 +24,7 @@ import { Plan } from './Plan.jsx';
 import { generateWeek, planSummary, slotsToRebuild, rebuildWeek, homeSwaps } from '../core/generator.js';
 import { dishUses } from 'hospoda-core/portions';
 import { availableAt, missingOf, fromHome, allAtHome } from '../core/fromHome.js';
-import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, habitWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses, planRisks, riskText, dayLabel } from '../core/plan.js';
+import { planIndex, weekFromIndex, rowsOf, planToday, pastSlots, habitWeek, requestsOf, mondayOf, weekLabel, keyOf, plannedUses, latePlanWeeks, planRisks, riskText, dayLabel } from '../core/plan.js';
 import { dietOf, dayBudget, weekPortions, scaleDish } from '../core/portions.js';
 import { Products } from './Products.jsx';
 import { Cooking } from './Cooking.jsx';
@@ -40,6 +42,8 @@ import { shopOf, shopDates, menuDue, menuWeek, shopChoice, cyprusHour } from '..
 import { shopDateRow } from 'hospoda-core/shopping';
 
 const AUTH = 'Вхід у Google минув';
+const FRESH_MS = 15 * 60000;    // старішим даним автоматика не довіряє
+const REFRESH_MS = 10 * 60000;  // відкрита на планшеті Піч сама перечитує таблицю
 
 const addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const addWeek = (iso) => addDays(iso, 7);
@@ -118,42 +122,32 @@ export function App() {
       // Порожнього екрана не буде: показуємо, що потрібне оновлення.
       if (err?.name === 'UpdateRequired') { setFatal(err); setReady(true); } else throw err;
     });
-    return () => { stopUpdate(); stopCore(); stopLocal(); };
+    return () => { loop.current.stop(); stopUpdate(); stopCore(); stopLocal(); };
   }, []);
 
   /* ---------- Черга змін для таблиці ---------- */
 
-  function saveOutbox(list) {
-    outboxRef.current = list;
-    setOutboxState(list);
-    return setMeta('outbox', list);
+  // У базу йде лише різниця: інша відкрита вкладка Печі має в тих самих списках свої записи (changeList).
+  function saveList(key, ref, setState, list) {
+    const prev = ref.current;
+    ref.current = list;
+    setState(list);
+    return changeList(key, { add: list.filter((o) => !prev.includes(o)), drop: prev.filter((o) => !list.includes(o)) });
   }
-  const enqueue = (ops) => saveOutbox(outboxRef.current.concat(ops));
-  function saveSent(list) {
-    sentRef.current = list;
-    setSentState(list);
-    return setMeta('sent', list);
-  }
+  const saveOutbox = (list) => saveList('outbox', outboxRef, setOutboxState, list);
+  const saveSent = (list) => saveList('sent', sentRef, setSentState, list);
+  // Час меню — коли його підтвердили, а не коли відправили: за ним видно, що воно чекало зв'язку.
+  const stamped = (o) => (o.kind === 'plan' ? { ...o, data: { updatedAt: new Date().toISOString(), ...o.data } } : o);
+  const enqueue = (ops) => saveOutbox(outboxRef.current.concat(ops.map((o) => ({ ...stamped(o), oid: crypto.randomUUID() }))));
 
   /** Відправлене вже в таблиці: кладемо його в локальну копію, щоб не зникло до наступного читання. */
   async function applySent(sent) {
-    const links = sent.filter((o) => o.kind === 'link').map((o) => o.data);
-    const sets = sent.filter((o) => o.kind === 'set').map((o) => o.data);
-    const days = sent.filter((o) => o.kind === 'days').map((o) => o.data);
-    const planRows = sent.filter((o) => o.kind === 'plan').map((o) => o.data);
-    const buyRows = sent.filter((o) => o.kind === 'buy').map((o) => o.data);
-    const settingRows = sent.filter((o) => o.kind === 'setting').map((o) => o.data);
-    // журнал готування (грами для списання) і морозилка — теж, щоб залишки не стрибали до наступного читання
-    const cookRowsSent = sent.filter((o) => o.kind === 'cooklog').map((o) => ({ id: o.data.id, at: o.data.at, recipeId: o.data.recipeId, used: o.data.used, missing: o.data.missing }));
-    const freezerSent = sent.filter((o) => o.kind === 'freezer').map((o) => o.data);
-    if (rowsRef.current && (links.length || sets.length || days.length || planRows.length || buyRows.length || settingRows.length || cookRowsSent.length || freezerSent.length)) {
-      const r = rowsRef.current;
-      const next = { ...r, ingredients: applyLinks(r.ingredients || [], links), sets: mergeSets(r.sets || [], sets), recipes: applyDays(r.recipes || [], days), mealPlan: mergePlan(r.mealPlan || [], planRows), buyRequests: mergePlan(r.buyRequests || [], buyRows), settings: mergePlan(r.settings || [], settingRows),
-        cooklog: mergeById(r.cooklog || [], cookRowsSent), freezer: mergeById(r.freezer || [], freezerSent) };
-      rowsRef.current = next;
-      setRows(next);
-      await setMeta('rows', next);
-    }
+    puller.current?.note(sent);
+    if (!rowsRef.current) return;
+    const next = applyOps(rowsRef.current, sent);
+    rowsRef.current = next;
+    setRows(next);
+    await setMeta('rows', next);
   }
 
   // Черга → ядро → таблиця (src/flusher.js): прибирається лише передане, утримане не крутить синхронізацію.
@@ -174,8 +168,12 @@ export function App() {
    * Відправити чергу. Помилку чи зміни, що чекають, видно в бібліотеці й у вікні синхронізації —
    * черга лишається до наступної спроби.
    */
-  async function flush() {
+  async function push() {
+    // Меню, підтверджене без зв'язку, іде в таблицю із запізненням: тим часом туди міг записати своє меню й закупи хтось інший.
+    const late = latePlanWeeks(visibleQueue(outboxRef.current, sentRef.current), Date.now());
+    if (late.length) await setMeta('recountBuys', [...new Set([...((await getMeta('recountBuys')) || []), ...late])]);
     const r = await flusher.current.flush();
+    if (late.length && r.ok && !r.held) setTimeout(runSync); // рядки таблиці — ще до нашого запису: перечитуємо
     if (r.ok) {
       setHeld(r.held);
       setHeldReason(r.heldReason || '');
@@ -186,23 +184,44 @@ export function App() {
       setPushError(e instanceof AuthNeeded ? AUTH : e?.message || 'Не вдалося записати в таблицю');
     }
     hospoda.status().then(setAccount);
-    return r.ok;
+    return r;
   }
 
-  async function runSync() {
+  /** Відправити чергу одразу після зміни. Не вийшло через зв'язок — синхронізація повторить спробу сама. */
+  async function flush() {
+    const r = await push();
+    if (!r.ok && !(r.error instanceof AuthNeeded)) runSync();
+  }
+
+  const puller = useRef(null);
+  puller.current ||= createPuller({ flush: () => latest.current.push(), pull: () => pullRecipes(hospoda) });
+  const latest = useRef(null);
+  latest.current = { push, syncOnce };
+  const loop = useRef(null);
+  loop.current ||= createSyncLoop({ run: () => latest.current.syncOnce() });
+  /** Одночасно йде одна синхронізація; прохання під час неї виконується після, а після помилки спроба повторюється. */
+  const runSync = () => loop.current.request();
+  const toRecount = useRef([]); // тижні, закупи яких перерахувати після прочитаної таблиці (meta 'recountBuys')
+
+  async function syncOnce() {
     const acc = await hospoda.status();
     setAccount(acc);
-    if (!acc.sheetId) return false;
-    if (!acc.signedIn) { setSync((x) => ({ ...x, status: 'auth', error: AUTH })); return false; }
+    if (!acc.sheetId) return null;
+    if (!acc.signedIn) { setSync((x) => ({ ...x, status: 'auth', error: AUTH })); return null; }
     setSync((x) => ({ ...x, status: 'busy', error: '' }));
     try {
-      await flush();
-      const data = await pullRecipes(hospoda);
+      const { pushed, data: read } = await puller.current.run();
+      const data = { ...read, demo: false };
       const lastSync = new Date().toISOString();
-      await Promise.all([setMeta('rows', { ...data, demo: false }), setMeta('sync', { lastSync })]);
-      setRows({ ...data, demo: false });
-      setSync({ lastSync, status: 'ok', error: '' });
+      // Спершу екран, потім база: зміна, зроблена під час запису в базу, накладеться вже на свіжі рядки.
+      rowsRef.current = data;
+      setRows(data);
+      // Таблицю прочитано, але частину своїх змін не записано: це не «Синхронізовано».
+      const all = pushed.ok && !pushed.held;
+      if (all) toRecount.current = (await getMeta('recountBuys')) || [];
+      setSync({ lastSync, status: all ? 'ok' : 'unsent', error: '' });
       synced.current = true;
+      await Promise.all([setMeta('rows', data), setMeta('sync', { lastSync })]);
       // Упевнені збіги з товарами Комори дописуємо в таблицю самі.
       // Передане ядру, але ще не в таблиці, теж рахується: інакше кожна синхронізація ставила б його в чергу знову.
       const queued = new Set(visibleQueue(outboxRef.current, sentRef.current).filter((o) => o.kind === 'link').map((o) => o.data.name.toLowerCase()));
@@ -216,11 +235,11 @@ export function App() {
         await enqueue([...fold.days.map((d) => ({ kind: 'days', data: d })), ...fold.drop.map((d) => ({ kind: 'set', data: d }))]);
         flush();
       }
-      return true;
+      return pushed.ok;
     } catch (e) {
       const auth = e instanceof AuthNeeded;
       setSync((x) => ({ ...x, status: auth ? 'auth' : 'error', error: auth ? AUTH : e.message || 'Помилка синхронізації' }));
-      return false;
+      return auth ? null : false;
     } finally {
       hospoda.status().then(setAccount);
     }
@@ -365,11 +384,16 @@ export function App() {
   }, n).map((a) => ({ ...a, missing: a.missing.map((pid) => productsById.get(pid)?.name || pid) }));
   const genCtx = useMemo(() => (view && screen === 'week' ? ctxFor(shown, draft?.seed || 0) : null), [view, cards, shown, today, screen, draft?.seed, shopKey, planIdx, cookRows, freezerRows, diet, portionsOn]);
 
+  // Автоматика (меню, заміни, перерахунок закупів і порцій) працює лише зі свіжою таблицею: покупку, меню чи нову
+  // дату закупів міг уже записати інший пристрій. Застаріло — спершу синхронізація, а тоді ефекти нижче спрацюють самі.
+  const fresh = () => synced.current && Date.now() - Date.parse(sync.lastSync || 0) < FRESH_MS;
+  useEffect(() => { if (synced.current && !fresh()) runSync(); }, [today, shopKey, portionsOn]);
+
   // План наступного тижня без закупів для Комори (підтверджений до Печі 0.10) або із закупами без need
   // (до 0.10.2): дораховуємо раз, самі.
   const autoBuy = useRef('');
   useEffect(() => {
-    if (!view || rows.demo || !account.sheetId) return;
+    if (!view || rows.demo || !account.sheetId || !fresh()) return;
     const week = addWeek(thisWeek);
     const plan = weekFromIndex(planIdx, week, cards);
     if (!plan || autoBuy.current === week) return;
@@ -383,17 +407,35 @@ export function App() {
       const buys = requestsOf(week, plan.plan, { ...ctxFor(week), portions: portionsFor(plan.plan) }, { old });
       if (buys.length) { await enqueue(buys.map((data) => ({ kind: 'buy', data }))); flush(); }
     })();
-  }, [view, planIdx, cards, thisWeek, account.sheetId]);
+  }, [view, planIdx, cards, thisWeek, account.sheetId, sync.lastSync]);
   function setNotice(n) {
     setNoticeState(n);
     return n ? setMeta('notice', n) : delMeta('notice');
   }
 
+  // Після запізнілого меню закупи в таблиці можуть бути від двох різних меню. Рахуємо їх ще раз під те, що лишилося:
+  // зайві запити отримують dropped, куплене вдруге не проситься. Після дня закупів — уже ні.
+  useEffect(() => {
+    if (!view || rows.demo || !account.sheetId || !fresh() || !toRecount.current.length || outbox.length || sent.length) return;
+    const weeks = toRecount.current;
+    toRecount.current = [];
+    (async () => {
+      const buys = weeks.flatMap((week) => {
+        const plan = weekFromIndex(planIdx, week, cards);
+        if (!plan || today > shopDates(week, shop).shopDate) return [];
+        return requestsOf(week, plan.plan, { ...ctxFor(week), portions: portionsFor(plan.plan) }, { old: rows.buyRequests || [], keepSince: true });
+      });
+      await enqueue(buys.map((data) => ({ kind: 'buy', data })));
+      await setMeta('recountBuys', []);
+      flush();
+    })();
+  }, [view, planIdx, cards, account.sheetId, sync.lastSync, outbox, sent]);
+
   // Крок 5. «Не було в магазині» (Комора): страви, яким бракує цих товарів, міняємо на те, що є вдома.
   // Минулі й сьогоднішні слоти не чіпаються. Спроба на той самий набір — раз (meta 'rebuilt').
   const rebuilding = useRef(false);
   useEffect(() => {
-    if (!view || rows.demo || !account.sheetId || !synced.current || rebuilding.current) return;
+    if (!view || rows.demo || !account.sheetId || !fresh() || rebuilding.current) return;
     const reqs = mergePlan(rows.buyRequests || [], pending('buy'));
     (async () => {
       rebuilding.current = true;
@@ -424,7 +466,7 @@ export function App() {
   // ставимо страву того ж слоту, для якої все є вдома, без докупівель. Той самий випадок — раз (meta 'swapped').
   const swapping = useRef(false);
   useEffect(() => {
-    if (!view || rows.demo || !account.sheetId || !synced.current || swapping.current || sessionRef.current) return;
+    if (!view || rows.demo || !account.sheetId || !fresh() || swapping.current || sessionRef.current) return;
     (async () => {
       swapping.current = true;
       try {
@@ -504,12 +546,10 @@ export function App() {
   const autoMode = (pendingMode ?? generatorMode) === 'auto';
   const autoGen = useRef('');
   const hour = cyprusHour(new Date(now));
-  // Без свіжої синхронізації планшет не складає: меню вже могло з'явитися в таблиці без нього.
-  const justSynced = () => Date.now() - Date.parse(sync.lastSync || 0) < 15 * 60000;
   useEffect(() => {
-    if (!autoMode || !view || rows.demo || !account.sheetId || !synced.current) return;
+    if (!autoMode || !view || rows.demo || !account.sheetId || !fresh()) return;
     const week = menuWeek(today, shop, (w) => !!weekFromIndex(planIdx, w, cards));
-    if (!menuDue(week, today, shop, hour) || !justSynced() || autoGen.current === week || draft?.weekStart === week || weekFromIndex(planIdx, week, cards)) return;
+    if (!menuDue(week, today, shop, hour) || autoGen.current === week || draft?.weekStart === week || weekFromIndex(planIdx, week, cards)) return;
     autoGen.current = week;
     const ctx = ctxFor(week, weekSeed(week));
     const { plan } = generateWeek(ctx);
@@ -522,7 +562,7 @@ export function App() {
   // лише закупи — що й скільки купувати, залежить від дати. Раз на кожну дату (meta 'shopCounted').
   const recounting = useRef(false);
   useEffect(() => {
-    if (!view || rows.demo || !account.sheetId || !synced.current || recounting.current) return;
+    if (!view || rows.demo || !account.sheetId || !fresh() || recounting.current) return;
     const week = addWeek(thisWeek);
     const { shopDate, nextShop } = shopDates(week, shop);
     const plan = weekFromIndex(planIdx, week, cards);
@@ -549,7 +589,7 @@ export function App() {
   // Наступні закупи перенесли пізніше: недільна страва цього тижня могла чекати на свіже з них. Меню не міняємо,
   // лише кажемо, чого бракуватиме. Раз на кожну дату (meta 'nextShopSeen').
   useEffect(() => {
-    if (!view || rows.demo || !account.sheetId || !synced.current) return;
+    if (!view || rows.demo || !account.sheetId || !fresh()) return;
     const plan = weekFromIndex(planIdx, thisWeek, cards);
     if (!plan) return;
     (async () => {
@@ -572,7 +612,7 @@ export function App() {
   // чи перемикача. Минулі дні не чіпаються. Наступний тиждень до дня закупів — ще й закупи для Комори.
   const reconciled = useRef('');
   useEffect(() => {
-    if (!view || rows.demo || !account.sheetId || !synced.current) return;
+    if (!view || rows.demo || !account.sheetId || !fresh()) return;
     const toWrite = []; const buys = [];
     for (const week of [thisWeek, addWeek(thisWeek)]) {
       const wk = weekFromIndex(planIdx, week, cards);
@@ -718,8 +758,14 @@ export function App() {
   // Новий день і свіжі дані (ревю 10 грудня): планшет може тримати Піч відкритою добу. Раз на хвилину
   // оновлюємо дату; повернулись до вкладки — дата й синхронізація (не частіше ніж раз на 2 хвилини).
   const lastWake = useRef(0);
+  const lastSyncRef = useRef(null);
+  lastSyncRef.current = sync.lastSync;
   useEffect(() => {
-    const tick = setInterval(() => { if (!sessionRef.current) setNow(Date.now()); }, 60000);
+    const tick = setInterval(() => {
+      if (sessionRef.current) return;
+      setNow(Date.now());
+      if (synced.current && document.visibilityState === 'visible' && Date.now() - Date.parse(lastSyncRef.current || 0) >= REFRESH_MS) runSync();
+    }, 60000);
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
       setNow(Date.now());

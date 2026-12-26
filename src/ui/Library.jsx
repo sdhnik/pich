@@ -150,7 +150,7 @@ export function Library({ notice, onNoticeClose, fridge, onFridge, onUndoSwap, f
     onCook(picked);
   };
 
-  const bad = sync.status === 'error' || sync.status === 'auth';
+  const bad = sync.status === 'error' || sync.status === 'auth' || sync.status === 'unsent';
   const syncIcon = bad ? 'cloudErr' : connected ? 'cloudOk' : 'cloud';
   const syncColor = bad ? '#B8401C' : connected ? '#3FA374' : '#5B605C';
 

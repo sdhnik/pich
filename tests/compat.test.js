@@ -4,7 +4,7 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { openDB } from 'idb';
 import { generateKeyPairSync } from 'node:crypto';
-import { createHospoda, setToken } from 'hospoda-core';
+import { createHospoda, setToken, VERSION } from 'hospoda-core';
 import { PICH_TABS } from '../src/hospoda.js';
 import { pushOutbox, planLocal, localHold } from '../src/sync.js';
 import { createFlusher } from '../src/flusher.js';
@@ -184,7 +184,8 @@ describe('автоменю: мінімальна версія ядра до пе
     g.setMeta(sheet, 'hospoda.minWriterCore', '1.99.0');
     const err = await run().catch((e) => e);
     expect(err?.name).toBe('SafeError');
-    expect(errorLine(err)).toMatch(/ядра 1\.99\.0 або новішого.*1\.16\.0.*Нічого не записано/);
+    expect(errorLine(err)).toMatch(/ядра 1\.99\.0 або новішого.*Нічого не записано/);
+    expect(errorLine(err)).toContain(VERSION);
     expect(writes()).toBe(0);
   });
 

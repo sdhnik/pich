@@ -40,6 +40,15 @@ export function planIndex(rows = [], pending = []) {
   return out;
 }
 
+/** Менше — звичайна затримка мережі, а не робота без зв'язку. */
+const LATE_MS = 2 * 60000;
+
+/** Тижні, меню яких чекає в черзі довше за LATE_MS (підтверджене без зв'язку). ops — записи черги. */
+export function latePlanWeeks(ops, now) {
+  return [...new Set(ops.filter((o) => o.kind === 'plan' && now - Date.parse(o.data.updatedAt) > LATE_MS)
+    .map((o) => mondayOf(o.data.date || o.data.id.slice(0, 10))))];
+}
+
 /** Підтверджений план тижня: { plan: { slotId: key }, locked: { slotId: true } } або null, якщо рядків немає. */
 export function weekFromIndex(index, weekStart, cards) {
   const plan = {}; const locked = {};

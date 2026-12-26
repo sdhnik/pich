@@ -73,6 +73,21 @@ export async function setMeta(key, value) {
   await (await writable()).put('meta', value, key);
 }
 
+const identity = (o) => o?.oid || JSON.stringify(o);
+
+/**
+ * Змінити список у meta (черга, передане): додати add і прибрати drop, не чіпаючи решти. Піч може бути відкрита
+ * двічі (застосунок і вкладка браузера): кожна знає лише свої записи й не повинна стирати чужих (FAM-068).
+ */
+export async function changeList(key, { add = [], drop = [] }) {
+  const tx = (await writable()).transaction('meta', 'readwrite');
+  const list = (await tx.store.get(key)) || [];
+  const gone = new Set(drop.map(identity));
+  const have = new Set(list.map(identity));
+  await tx.store.put([...list, ...add.filter((o) => !have.has(identity(o)))].filter((o) => !gone.has(identity(o))), key);
+  await tx.done;
+}
+
 export async function delMeta(key) {
   await (await writable()).delete('meta', key);
 }

@@ -16,6 +16,7 @@
 
 import { createSign } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { SEED_AT } from 'hospoda-core/shopping';
 import { sheetsApi, SPREADSHEET_TITLE, assertCanWrite, VERSION as CORE_VERSION } from 'hospoda-core';
 import { pullRecipes } from '../src/sync.js';
 import { autoWeek } from '../src/core/autoWeek.js';
@@ -99,10 +100,10 @@ async function findSheet(token, fetchFn = globalThis.fetch, log = console.log) {
 }
 
 /**
- * Записати рядки, як черга ядра (upsert за id): наявний рядок переписується, новий дописується.
+ * Записати рядки, як черга ядра (upsert за id): у наявному рядку переписується змінене, новий дописується.
  * Рядок, який у таблиці новіший (updatedAt більший), не чіпаємо — його змінили на пристрої.
  */
-async function upsertRows(api, id, tab, objects) {
+export async function upsertRows(api, id, tab, objects) {
   if (!objects.length) return 0;
   const { [tab]: { header, rows } } = await api.read(id, [tab]);
   if (!header.length) throw new SafeError(`У таблиці немає вкладки «${tab}»`);
@@ -110,11 +111,25 @@ async function upsertRows(api, id, tab, objects) {
   for (const o of objects) {
     const ex = rows.find((r) => r.id === String(o.id));
     if (!ex) fresh.push(o);
-    else if (!(ex.updatedAt && o.updatedAt && String(ex.updatedAt) > String(o.updatedAt))) updates.push({ row: ex._row, obj: { ...ex, ...o } });
+    else if (!(ex.updatedAt && o.updatedAt && String(ex.updatedAt) > String(o.updatedAt))) {
+      // Лише змінені клітинки: статус, який у цю мить поставила Комора, лишається.
+      const cols = new Set(Object.keys(o).filter((k) => String(o[k] ?? '') !== String(ex[k] ?? '')));
+      if (cols.size) updates.push({ row: ex._row, obj: { ...ex, ...o }, cols });
+    }
   }
   await api.update(id, tab, header, updates);
   await api.append(id, tab, header, fresh);
   return updates.length + fresh.length;
+}
+
+/**
+ * Час рядків меню, складеного тут: найстаріший з можливих (SEED_AT), а для слоту, що вже є в таблиці, — одразу
+ * після його останньої зміни. Меню, яке людина підтвердила на планшеті без зв'язку ще до автоменю,
+ * дійде пізніше — і за звичайним правилом черги (перемагає новіший рядок) замінить автоматичне, а не загубиться.
+ */
+export function yieldToPerson(mealPlan, existing = []) {
+  const at = new Map(existing.map((r) => [String(r.id), Date.parse(r.updatedAt)]));
+  return mealPlan.map((r) => ({ ...r, updatedAt: at.get(r.id) ? new Date(at.get(r.id) + 1).toISOString() : SEED_AT }));
 }
 
 /**
@@ -161,12 +176,13 @@ export async function main({ env = process.env, fetchFn = globalThis.fetch, now 
   await canWrite(api, sheetId);
 
   // Поки складали, план міг з'явитися з планшета — перевіряємо ще раз перед записом.
-  const again = autoWeek(await pullRecipes(h), today, { force: true });
+  const latest = await pullRecipes(h);
+  const again = autoWeek(latest, today, { force: true });
   if (again.skip) { log(`Не записую: ${again.skip}.`); return; }
   // Закупи — перші: план у таблиці означає «тиждень готовий», тож якщо запис обірветься між вкладками,
   // наступний запуск складе те саме меню ще раз і допише решту (рядки за id, без дублікатів).
   const n2 = await upsertRows(api, sheetId, 'buyRequests', r.buyRequests);
-  const n1 = await upsertRows(api, sheetId, 'mealPlan', r.mealPlan);
+  const n1 = await upsertRows(api, sheetId, 'mealPlan', yieldToPerson(r.mealPlan, latest.mealPlan));
   log(`Записано: план ${n1} рядків, закупи ${n2} рядків. Комора й Піч візьмуть їх при наступній синхронізації.`);
 }
 
