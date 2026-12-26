@@ -4,6 +4,7 @@ import { weekSlots, fits } from '../core/generator.js';
 import { slotTitle, dayLabel, riskWhy } from '../core/plan.js';
 import { portionLabel } from '../core/portions.js';
 import { Dish, Ico } from './components.jsx';
+import { ShopCalendar } from './ShopCalendar.jsx';
 
 const DAY_FULL = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота'];
 const DAY_SHORT = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
@@ -16,26 +17,27 @@ const goalText = (g) => (g.none ? 'У Безміні ще немає цілі, �
 const names = (list) => list.map((x) => x.name).join(', ');
 const gramsText = (list) => list.map((x) => `${x.name} ${x.grams} г`).join(', ');
 
-/** Дата закупів на цей тиждень: рядок, що розгортається у вибір дня. Спільна з Коморою. */
-function ShopDate({ trip, usual, options, today, onPick }) {
+/** Дата закупів на цей тиждень: рядок і вікно з календарем. Спільна з Коморою. */
+function ShopDate({ week, trip, usual, options, today, onPick }) {
   const [open, setOpen] = useState(false);
   const label = (d) => `${DAY_SHORT[dayOf(d)]}, ${dateShort(d)}`;
   return (
     <div class="plan-shop">
       <div class="plan-shop-row">
         <span><b>Закупи: {label(trip)}</b><small>{trip === usual ? 'звичний день' : `лише цього разу, звичний день ${label(usual)}`}{trip < today ? ' · уже минули' : ''}</small></span>
-        <button class="btn soft" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Згорнути' : 'Змінити дату'}</button>
+        <button class="btn soft" aria-haspopup="dialog" onClick={() => setOpen(true)}>Змінити дату</button>
       </div>
       {open && (
-        <div class="plan-shop-days">
-          {options.map((d) => (
-            <button key={d} class={`btn ${d === trip ? 'accent' : 'soft'}`} aria-pressed={d === trip} onClick={() => { onPick(d); setOpen(false); }}>
-              {label(d)}{d === usual ? ' · звичний' : ''}
-            </button>
-          ))}
+        <div class="scrim" onClick={(e) => e.target === e.currentTarget && setOpen(false)}>
+          <div class="dialog shop-dlg" role="dialog" aria-modal="true" aria-labelledby="shop-h">
+            <div class="dialog-top">
+              <div><h2 id="shop-h">Коли закупи?</h2><p>Лише на цей тиждень. Меню не зміниться, Піч перерахує закупи.</p></div>
+              <button class="round-btn" aria-label="Закрити" onClick={() => setOpen(false)}><Ico name="close" size={20} width={2.2} /></button>
+            </div>
+            <ShopCalendar week={week} today={today} choice={{ trip, usual, options }} onPick={(d) => { onPick(d); setOpen(false); }} />
+          </div>
         </div>
       )}
-      {open && <small class="plan-hint">Меню не зміниться, Піч перерахує лише закупи.</small>}
     </div>
   );
 }
@@ -138,7 +140,7 @@ export function Plan({ weeks, shown, onShow, view, past, today, cards, busy, alt
           </div>
         )}
 
-        {shop && <ShopDate {...shop} today={today} onPick={onShop} />}
+        {shop && <ShopDate {...shop} week={shown} today={today} onPick={onShop} />}
 
         {(
           <div class="week-list">

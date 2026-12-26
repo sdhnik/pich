@@ -5,8 +5,8 @@ import { autoWeek, weekContext, weekSeed, generateOther, swapOptions } from '../
 import { generateWeek } from '../src/core/generator.js';
 import { buildLibrary } from '../src/core/recipes.js';
 import { requestsOf, planIndex } from '../src/core/plan.js';
-import { shopOf, shopDates, shopChoice, menuDue, menuWeek, cyprusHour } from '../src/core/shop.js';
-import { shopDateRow, shopDayRow } from 'hospoda-core/shopping';
+import { shopOf, shopDates, shopChoice, shopCalendar, menuDue, menuWeek, cyprusHour } from '../src/core/shop.js';
+import { shopDateRow, shopDayRow, shopSettings } from 'hospoda-core/shopping';
 
 const rows = (extra = {}) => ({ ...seedRows(), settings: [{ id: 'generatorMode', value: 'auto' }], ...extra });
 
@@ -154,5 +154,23 @@ describe('заміна страви після закупів тижня', () =>
     const list = swapOptions(a.plan, id, ctx, data);
     expect(list.filter((x) => !x.missing.length).map((x) => x.key)).toContain(last);
     expect(list[0].missing).toEqual([]);
+  });
+});
+
+describe('календар дати закупів', () => {
+  const w = '2026-12-28';
+  const cells = (today, rows = []) => { const c = shopChoice(w, today, shopOf(rows)); return shopCalendar(w, today, c).flat(); };
+  it('два тижні від понеділка; обрати можна лише від сьогодні до понеділка плану', () => {
+    const all = cells('2026-12-25');
+    expect(all).toHaveLength(14);
+    expect([all[0].date, all[13].date]).toEqual(['2026-12-21', '2027-01-03']);
+    expect(all.filter((d) => d.ok).map((d) => d.day)).toEqual([25, 26, 27, 28]);
+    expect(all.filter((d) => d.on || d.usual).map((d) => d.date)).toEqual(['2026-12-27']);
+    expect(all.filter((d) => d.today).map((d) => d.date)).toEqual(['2026-12-25']);
+  });
+  it('перенесена дата: обрано її, а звичний день позначено окремо', () => {
+    const all = cells('2026-12-25', [shopDateRow(w, '2026-12-28', shopSettings([]))]);
+    expect(all.find((d) => d.on).date).toBe('2026-12-28');
+    expect(all.find((d) => d.usual).date).toBe('2026-12-27');
   });
 });
